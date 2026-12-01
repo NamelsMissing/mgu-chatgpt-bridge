@@ -15,7 +15,7 @@ const githubDiagnostics=require('./github-diagnostics');
 const serviceReference=require('./service-reference');
 const telemetry=require('./telemetry');
 const {URL}=require('node:url');
-const SERVER_VERSION='0.14.1'; // Also embedded in server-rendered HTML for safe browser refresh.
+const SERVER_VERSION='0.14.2'; // Also embedded in server-rendered HTML for safe browser refresh.
 const loadEnv=(file)=>{if(!fs.existsSync(file))return;for(const line of fs.readFileSync(file,'utf8').split(/\r?\n/)){const m=/^([A-Z_]+)=(.*)$/.exec(line.trim());if(m&&!process.env[m[1]])process.env[m[1]]=m[2];}};
 loadEnv(path.join(__dirname,'.env'));
 const PORT=Number(process.env.PORT||8790), HOST=process.env.HOST||'127.0.0.1';
@@ -1744,14 +1744,18 @@ function oauthPage(res,code,title,html,refresh){
     +'padding:16px;margin:18px 0;border-radius:12px;background:#0d1e30;color:#83e0bb}.hint{color:#a5bdd1;font-size:.9rem}'
     +'</style></head><body><main><h1>'+esc(title)+'</h1>'+html+'</main></body></html>');
 }
+// Lange Laufzeiten, damit Claude nach geschlossenem Funnel ohne neue Kopplung weiterarbeitet:
+// Ist der Port zu, kann Claude kein Token erneuern und verlangt sonst eine neue Anmeldung.
+// Zugriff gibt es trotzdem nur bei eingeschaltetem Diagnosemodus; Trennen auf der Website widerruft sofort.
+const MCP_ACCESS_TTL=14*86400000,MCP_REFRESH_TTL=90*86400000,MCP_REFRESH_GRACE=10*60000;
 function issueTokens(clientId){
   pruneMcp();
   const access=secret(),refresh=secret(),client=st.mcp.clients[clientId];
-  st.mcp.tokens[hash(access)]={clientId,expiresAt:Date.now()+3600000};
-  st.mcp.refresh[hash(refresh)]={clientId,expiresAt:Date.now()+30*86400000};
+  st.mcp.tokens[hash(access)]={clientId,expiresAt:Date.now()+MCP_ACCESS_TTL};
+  st.mcp.refresh[hash(refresh)]={clientId,expiresAt:Date.now()+MCP_REFRESH_TTL};
   if(!client.connectedAt)client.connectedAt=now();
   save();
-  return {access_token:access,token_type:'Bearer',expires_in:3600,refresh_token:refresh,scope:'diagnostics'};
+  return {access_token:access,token_type:'Bearer',expires_in:MCP_ACCESS_TTL/1000,refresh_token:refresh,scope:'diagnostics'};
 }
 function mcpClient(req){
   const tok=bearerToken(req);if(!tok)return null;
@@ -1965,7 +1969,10 @@ async function mcpRoute(req,res,url){
       if(b.grant_type==='refresh_token'){
         const key=hash(String(b.refresh_token||'')),t=st.mcp.refresh[key];
         if(!t||t.expiresAt<Date.now()||!st.mcp.clients[t.clientId]||(b.client_id!==undefined&&b.client_id!==t.clientId))return bad();
-        delete st.mcp.refresh[key]; // Rotation: das alte Token gilt nicht mehr
+        // Rotation: das alte Token gilt danach nur noch einmal und höchstens 10 min, falls die
+        // Antwort unterwegs verloren ging (sonst müsste Claude komplett neu gekoppelt werden).
+        if(t.rotatedAt)delete st.mcp.refresh[key];
+        else Object.assign(t,{rotatedAt:Date.now(),expiresAt:Math.min(t.expiresAt,Date.now()+MCP_REFRESH_GRACE)});
         return mcpJson(res,200,issueTokens(t.clientId));
       }
       return mcpJson(res,400,{error:'unsupported_grant_type'});

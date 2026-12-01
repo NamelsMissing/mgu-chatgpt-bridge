@@ -216,6 +216,9 @@ const PUBLIC='bmw-ai-pi.example-tailnet.ts.net',CALLBACK='https://claude.ai/api/
   // 11. Refresh-Token rotieren.
   r=await token({grant_type:'refresh_token',refresh_token:tokens.refresh_token,client_id:client.client_id});
   assert.equal(r.status,200);const rotated=await r.json();
+  assert.equal(rotated.expires_in,14*86400,'access token outlives a closed port');
+  r=await token({grant_type:'refresh_token',refresh_token:tokens.refresh_token,client_id:client.client_id});
+  assert.equal(r.status,200,'old refresh token works once more if the answer was lost');
   r=await token({grant_type:'refresh_token',refresh_token:tokens.refresh_token,client_id:client.client_id});
   assert.equal(r.status,400);assert.equal((await r.json()).error,'invalid_grant');
   tokens=rotated;
