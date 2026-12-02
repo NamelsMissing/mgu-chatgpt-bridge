@@ -69,7 +69,7 @@ const tripId='t'+start.toString(36)+'-abcdef';
   series=(await db.series(V,['speed','rpm'],start,end,50)).series;
   assert.ok(series.speed.points.length<=50&&series.rpm.points.length<=50);
   assert.equal(Math.max(...series.speed.points.map(p=>p[4])),60);assert.equal(Math.min(...series.speed.points.map(p=>p[3])),0,'min and max survive downsampling');
-  assert.equal(s.version,2);
+  assert.equal(s.version,3);assert.equal(s.transOil,null,'no transmission oil samples, no invented value');
   assert.deepEqual(s.speedBandsMs,[0,0,18*60000,0,0],'60 km/h is the 60-100 band');
 
   // Overview for the statistics page.

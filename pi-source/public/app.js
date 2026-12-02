@@ -1857,20 +1857,20 @@ function renderOverview(){
 async function warmupChart(host,trip,captionEl){
   if(!trip){host.replaceChildren(txt('p','Noch keine Fahrt aufgezeichnet.','stats-caption'));return;}
   const id=trip.id,start=trip.start_ts??trip.start,end=trip.end_ts??trip.end??Date.now();
-  if(captionEl)captionEl.textContent=(trip.name||fmtDay(start)+' '+fmtTime(start))+' · Temperaturen in °C';
-  const d=await api('/telemetry/trips/'+id+'/series?signals=coolant,oil&max=900');
+  if(captionEl)captionEl.textContent=(trip.name||fmtDay(start)+' '+fmtTime(start))+' · Temperaturen in °C · Getriebeöl vorläufig skaliert';
+  const d=await api('/telemetry/trips/'+id+'/series?signals=coolant,oil,transOil&max=900');
   const toPts=k=>(d.series[k]?.points||[]).map(p=>[(p[0]+p[1]/2-start)/60000,p[2]]);
-  const coolant=toPts('coolant'),oil=toPts('oil');
-  const top=Math.max(120,...coolant.map(p=>p[1]),...oil.map(p=>p[1]));
+  const coolant=toPts('coolant'),oil=toPts('oil'),trans=toPts('transOil');
+  const top=Math.max(120,...coolant.map(p=>p[1]),...oil.map(p=>p[1]),...trans.map(p=>p[1]));
   const yMax=Math.ceil(top/30)*30,durMin=Math.max(1,(end-start)/60000);
   const maxOf=k=>{const v=(d.series[k]?.points||[]).map(p=>p[4]);return v.length?fmtNum(Math.max(...v))+' °C':dash;};
   lineChart(host,{series:[
       {name:'Kühlmittel',color:COLOR.blue,unit:'°C',points:coolant},
       {name:'Motoröl',color:COLOR.green,unit:'°C',points:oil},
-      {name:'Getriebeöl',color:COLOR.yellow,unit:'°C',points:[]}],
+      {name:'Getriebeöl',color:COLOR.yellow,unit:'°C',points:trans}],
     xMin:0,xMax:durMin,yMin:0,yMax,yTicks:Array.from({length:yMax/30+1},(_,i)=>i*30),yFmt:v=>v+' °C',
     xLabels:['0 min','Minute',fmtNum(durMin)+' min'],cursorFmt:x=>fmtNum(x)+' min',gapX:3,label:'Warmlaufverlauf',
-    maxRow:[['Max. Motoröl',maxOf('oil')],['Max. Kühlmittel',maxOf('coolant')],['Max. Getriebeöl',dash]],
+    maxRow:[['Max. Motoröl',maxOf('oil')],['Max. Kühlmittel',maxOf('coolant')],['Max. Getriebeöl',maxOf('transOil')]],
     empty:'Für diese Fahrt liegen keine Temperaturwerte vor.'});
 }
 async function tripLineCharts(t){
@@ -1966,7 +1966,7 @@ async function openTrip(id){
     statBox(box,'Ø gesamt',s.avgSpeedKmh!=null?fmtNum(s.avgSpeedKmh)+' km/h':dash);
     statBox(box,'Höchstgeschwindigkeit',s.maxSpeedKmh!=null?fmtNum(s.maxSpeedKmh)+' km/h':dash);
     statBox(box,'Max. Drehzahl',s.maxRpm!=null?fmtNum(s.maxRpm)+' 1/min':dash);
-    for(const [k,label] of [['coolant','Kühlmittel'],['oil','Motoröl']]){
+    for(const [k,label] of [['coolant','Kühlmittel'],['oil','Motoröl'],['transOil','Getriebeöl']]){
       const x=s[k];
       statBox(box,label+' Start / max.',x?fmtNum(x.start)+' / '+fmtNum(x.max)+' °C':dash);
       statBox(box,label+' ≥ '+(x?.threshold??'')+' °C nach',x?.reached?fmtDur(x.reached.ms)+' · '+fmtKm(x.reached.km):x?'nicht erreicht':dash);

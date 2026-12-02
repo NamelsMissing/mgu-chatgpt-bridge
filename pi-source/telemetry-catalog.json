@@ -159,6 +159,28 @@
    "source": "kit/runtime/car.js (BMW M Laptimer TypeConverters)"
   },
   {
+   "id": "transOil",
+   "nameDe": "Getriebeöltemperatur",
+   "nameEn": "Transmission oil temperature",
+   "category": "temperature",
+   "unit": "°C",
+   "iface": "de.bmw.infrastructure.analytics.BasicDataSet",
+   "field": "basicDataSet",
+   "member": "valueTemperatureTransmissionOil",
+   "type": "UInt8",
+   "kind": "numeric",
+   "factor": 1,
+   "offset": -48,
+   "invalid": [
+    255
+   ],
+   "min": -40,
+   "max": 160,
+   "intervalMs": 10000,
+   "verification": "unverified",
+   "source": "Member aus someip-interfaces.json (BasicDataSetWrapper). Skalierung wie Kühlmittel und Motoröl angenommen (1 °C je Bit, -48 °C); am Fahrzeug noch zu bestätigen (Kaltstart: nahe Außentemperatur)."
+  },
+  {
    "id": "exteriorRaw",
    "nameDe": "Außentemperatur (Rohwert)",
    "nameEn": "Exterior temperature (raw)",

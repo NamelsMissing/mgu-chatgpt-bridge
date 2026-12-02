@@ -29,9 +29,10 @@ CHECK_CONTROL_INTERFACE = "de.bmw.infotainment.KombiInterface_2"
 CHECK_CONTROL_GETTERS = ("ccList", "ccListRiskClass")
 START_TYPES = ("autostart", "manually")
 # Canonical JSON SHA-256 of the reviewed mandatory manifest. 0.2.1 (installed, fef20970...) plus
-# the telemetry notifier subscriptions of 0.2.13, each checked against the G21 catalog
+# the telemetry notifier subscriptions of 0.2.13 and BasicDataSet.basicDataSet (0.2.15, Getriebeöl),
+# each checked against the G21 catalog
 # (tools/check_manifest_catalog.py, tools/someip-catalog-excerpt.json). Any other change fails.
-VEHICLE_BASE_MANIFEST_SHA256 = "af9d7824122d2d0253dbd6cb170c8bf4f665d414bfcb6f74ec9a62bb3aa348c3"
+VEHICLE_BASE_MANIFEST_SHA256 = "a065e41d1e720d33b3cf87692d7192d2dce318803178fb59649f2849e3fd20e6"
 MGU_MEMBERS = ("meta.json", "source", "rhmiData", "rhmiDataStartWidget", "oapgen")
 
 

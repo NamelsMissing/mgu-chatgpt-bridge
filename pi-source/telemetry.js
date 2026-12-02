@@ -40,7 +40,7 @@ if new:
 db.execute("PRAGMA journal_mode=WAL")
 db.execute("PRAGMA foreign_keys=ON")
 SCHEMA = 2
-SUMMARY_VERSION = 2
+SUMMARY_VERSION = 3
 HOLD_MS = 600000   # on-change values continue up to 10 min within a trip (as on the MGU from 0.2.14)
 db.executescript("""
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -183,6 +183,7 @@ def summarize(vid, trip, cfg):
         "avgRpmRunning": round(sum(r[2] * r[1] for r in running) / engine) if engine else None,
         "maxTorqueNm": round(max(r[4] for r in by["torque"]), 1) if by.get("torque") else None,
         "coolant": temp("coolant", cfg["coolantThresholdC"]), "oil": temp("oil", cfg["oilThresholdC"]),
+        "transOil": temp("transOil", 60),
         "exteriorRaw": raw("exteriorRaw"), "fuelLevelRaw": raw("fuelLevelRaw"),
         "fuel": {"available": False, "reason": "Tankfüllstand noch nicht in Litern bestätigt"},
         "coverage": {k: round(v, 3) for k, v in cover.items()},
@@ -326,7 +327,7 @@ with db:
                           "distanceKm": x["distanceKm"], "durationMs": x["durationMs"], "movingMs": x["movingMs"], "engineMs": x["engineMs"],
                           "idleMs": x["idleMs"], "maxSpeedKmh": x["maxSpeedKmh"], "speedBandsMs": x.get("speedBandsMs"),
                           "oilMax": (x["oil"] or {}).get("max"), "coolantMax": (x["coolant"] or {}).get("max"),
-                          "oilStart": (x["oil"] or {}).get("start"), "quality": x["quality"]})
+                          "oilStart": (x["oil"] or {}).get("start"), "transOilMax": (x.get("transOil") or {}).get("max"), "quality": x["quality"]})
         out = {"from": int(req["from"]), "to": int(req["to"]), "trips": trips}
     elif op == "reset":
         vid = vehicle(req["vehicle"], False)

@@ -2402,6 +2402,19 @@
     "1"
    ]
   },
+  "de.bmw.infrastructure.analytics.BasicDataSet": {
+   "fields": {
+    "basicDataSet": {
+     "getter": false,
+     "notifier": true
+    }
+   },
+   "methods": [],
+   "events": [],
+   "instances": [
+    "1"
+   ]
+  },
   "org.genivi.nodestatemanager.Consumer": {
    "fields": {},
    "methods": [
