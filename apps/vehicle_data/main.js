@@ -1,4 +1,5 @@
 'use strict';
+const { t: translate } = require('./kit/i18n');
 /**
  * Vehicle Data - mileage, service due (CBS), the car's service history, check-control
  * messages, tyre pressures, fault memory and DPF values. Read-only. Starts with the car and
@@ -491,7 +492,7 @@ mgu.run({
         ui.onClick('BTN_REFRESH', () => { readHistory('button'); readFaultMemory('button'); resetMileageSources();pollMileage(); });
         if (typeof ctx.onTab === 'function') ctx.onTab((i) => { if (i >= 0 && i < 4) page = i; });
 
-        const label = (cv, t, x, y, size, colour, opt) => cv.text(ascii(t), x, y, size, colour || C.text, Object.assign({ literal: true }, opt || {}));
+        const label = (cv, t, x, y, size, colour, opt) => cv.text(translate(ascii(t)), x, y, size, colour || C.text, Object.assign({ literal: true }, opt || {}));
         const card = (cv, x, w, title) => { cv.roundRect(x, 112, w, 350, 17, C.card); label(cv, title, x + 30, 158, 24, C.dim); };
         function overview(cv) {
             const doc = snap.document(), m = doc.mileage;
