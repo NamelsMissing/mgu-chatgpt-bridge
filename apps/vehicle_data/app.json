@@ -2,7 +2,7 @@
   "id": "vehicle_data",
   "title": "Vehicle Data",
   "description": "Mileage, service due messages, the car's service history, check-control messages, tyre pressures, fault memory, DPF values and a drive log (speed, engine, temperatures), read-only. Shares them with your private BMW AI server.",
-  "version": "0.2.15",
+  "version": "0.2.16",
   "vendor": "custom",
   "loggingId": "OVD1",
   "iconGlyph": "service",
@@ -83,6 +83,9 @@
     },
     "de.bmw.infrastructure.analytics.BasicDataSet": {
       "basicDataSet": "s"
+    },
+    "de.bmw.infotainment.resetlogic.ResetLogic": {
+      "currentConsumption": "s"
     }
   },
   "screens": [

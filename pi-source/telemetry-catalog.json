@@ -181,6 +181,42 @@
    "source": "Member aus someip-interfaces.json (BasicDataSetWrapper). Skalierung wie Kühlmittel und Motoröl angenommen (1 °C je Bit, -48 °C); am Fahrzeug noch zu bestätigen (Kaltstart: nahe Außentemperatur)."
   },
   {
+   "id": "consumption",
+   "nameDe": "Momentanverbrauch",
+   "nameEn": "Current consumption",
+   "category": "fuel",
+   "unit": "l/100 km",
+   "iface": "de.bmw.infotainment.resetlogic.ResetLogic",
+   "field": "currentConsumption",
+   "member": "consumptionCombustionCurrentDigit",
+   "type": "UInt16",
+   "scaleMember": "consumptionCombustionCurrentScale",
+   "unitMember": "combustionUnit",
+   "unitItems": {
+    "DEFAULT": 0,
+    "CONSUMPTION_KM": 1,
+    "CONSUMPTION_UK": 2,
+    "CONSUMPTION_US": 3,
+    "CONSUMPTION_KML": 4,
+    "CONSUMPTION_KGH2_100KM": 5,
+    "CONSUMPTION_KGH2_100MI": 6
+   },
+   "validUnits": [
+    "CONSUMPTION_KM"
+   ],
+   "kind": "numeric",
+   "factor": 1,
+   "offset": 0,
+   "invalid": [
+    65535
+   ],
+   "min": 0,
+   "max": 99.9,
+   "intervalMs": 2000,
+   "verification": "unverified",
+   "source": "Bordcomputer-Momentanverbrauch aus someip-interfaces.json (ResetLogic.CurrentConsumptions): Ziffern mit Nachkommastellen, nur in l/100 km. Am Fahrzeug mit der Anzeige im Kombi abzugleichen."
+  },
+  {
    "id": "exteriorRaw",
    "nameDe": "Außentemperatur (Rohwert)",
    "nameEn": "Exterior temperature (raw)",

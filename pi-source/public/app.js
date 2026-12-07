@@ -1837,15 +1837,17 @@ function renderOverview(){
   const dist=closed.reduce((s,t)=>s+(t.distanceKm||0),0),time=closed.reduce((s,t)=>s+(t.durationMs||0),0);
   const vmax=closed.reduce((m,t)=>t.maxSpeedKmh!=null&&t.maxSpeedKmh>m?t.maxSpeedKmh:m,-1);
   kpi(k,'route','Fahrstrecke',closed.length?fmtKm(dist):dash);
-  kpi(k,'fuel','Ø Verbrauch',dash,'l/100 km');
+  const fueled=closed.filter(t=>t.l100!=null&&t.fuelLitres!=null&&t.distanceKm),fkm=fueled.reduce((s,t)=>s+t.distanceKm,0),fl=fueled.reduce((s,t)=>s+t.fuelLitres,0);
+  kpi(k,'fuel','Ø Verbrauch',fkm>0?fmtNum(fl/fkm*100,1):dash,'l/100 km');
+  const fuelTop=Math.max(10,Math.ceil(Math.max(0,...fueled.map(t=>t.l100))/5)*5);
   kpi(k,'clock','Fahrzeit',closed.length?fmtDur(time):dash);
   kpi(k,'gauge','Höchstgeschwindigkeit',vmax>=0?fmtNum(vmax)+' km/h':dash);
   const [rows,caption]=distanceRows(trips,statsRange,rangeBounds(statsRange));
   barList($('statsDistance'),rows,v=>fmtNum(v,v>0&&v<10?1:0)+' km');
   $('statsDistanceCaption').textContent=caption;
-  // Consumption: the chart appears once the tank level unit is confirmed. No invented values.
+  // Consumption per trip from the board computer (vorläufig, bis am Kombi bestätigt). No invented values.
   const [from,to]=rangeBounds(statsRange);
-  lineChart($('statsFuel'),{series:[{name:'Verbrauch',color:COLOR.blue,unit:'l/100 km',digits:1,points:[]}],xMin:from,xMax:to,yMin:0,yMax:10,yTicks:[0,2.5,5,7.5,10],
+  lineChart($('statsFuel'),{series:[{name:'Verbrauch',color:COLOR.blue,unit:'l/100 km',digits:1,points:fueled.map(t=>[t.end||t.start,t.l100]).sort((a,b)=>a[0]-b[0])}],xMin:from,xMax:to,yMin:0,yMax:fuelTop,yTicks:[0,fuelTop/4,fuelTop/2,fuelTop*3/4,fuelTop],
     yFmt:v=>fmtNum(v,v%1?2:0)+' l/100 km',yTitle:'Verbrauch',xLabels:statsRange==='today'?['0 Uhr','Uhrzeit','jetzt']:statsRange==='7'?[weekday(from),'Tag',weekday(to)]:
       statsRange==='30'?[new Date(from).toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit'}),'Tag','heute']:['','Monat',''],cursorFmt:()=>'',gapX:1,height:260,
     empty:'Noch keine Verbrauchswerte'});
@@ -1921,8 +1923,9 @@ function renderTrips(){
     const s=t.summary||{},row=txt('div','','list-row maintenance-row');
     row.appendChild(txt('strong',tripLabel(t)));
     row.appendChild(txt('span',[s.distanceKm!=null?fmtKm(s.distanceKm):null,fmtDur(s.durationMs),
-      s.maxSpeedKmh!=null?'max. '+fmtNum(s.maxSpeedKmh)+' km/h':null,s.oil?.max!=null?'Öl max. '+fmtNum(s.oil.max)+' °C':null].filter(Boolean).join(' · '),'hint'));
-    row.appendChild(txt('span',t.category||(t.status==='open'?'läuft':QUALITY[s.quality]||''),'pill '+(t.status==='open'?'pill-live':'pill-off')));
+      s.maxSpeedKmh!=null?'max. '+fmtNum(s.maxSpeedKmh)+' km/h':null,s.fuel?.available?fmtNum(s.fuel.l100,1)+' l/100 km':null,s.oil?.max!=null?'Öl max. '+fmtNum(s.oil.max)+' °C':null].filter(Boolean).join(' · '),'hint'));
+    const waiting=t.status==='open'&&s.staleSince;
+    row.appendChild(txt('span',t.category||(waiting?'Ende ausstehend':t.status==='open'?'läuft':QUALITY[s.quality]||''),'pill '+(t.status==='open'&&!waiting?'pill-live':'pill-off')));
     row.onclick=()=>openTrip(t.id);
     box.appendChild(row);
   });
@@ -1971,11 +1974,12 @@ async function openTrip(id){
       statBox(box,label+' Start / max.',x?fmtNum(x.start)+' / '+fmtNum(x.max)+' °C':dash);
       statBox(box,label+' ≥ '+(x?.threshold??'')+' °C nach',x?.reached?fmtDur(x.reached.ms)+' · '+fmtKm(x.reached.km):x?'nicht erreicht':dash);
     }
-    statBox(box,'Verbrauch',dash);
+    const f=s.fuel||{};
+    statBox(box,'Verbrauch',f.available?fmtNum(f.l100,1)+' l/100 km · '+fmtNum(f.litres,1)+' l':f.reason||dash);
     const cov=s.coverage||{},filled=s.filledMs?.speed;
     $('statsTripQuality').textContent='Datenqualität: '+(QUALITY[s.quality]||dash)+' · Abdeckung Geschwindigkeit '+fmtNum((cov.speed||0)*100)+' %, Drehzahl '+fmtNum((cov.rpm||0)*100)+
       ' %, Temperaturen '+fmtNum((cov.oil||0)*100)+' %'+(filled?' (davon '+fmtDur(filled)+' Stillstand ohne neue Meldung fortgeführt)':'')+
-      ' · Strecke aus '+(DIST_SOURCE[s.distanceSource]||dash);
+      ' · Strecke aus '+(DIST_SOURCE[s.distanceSource]||dash)+(f.available?' · Verbrauch vom Bordcomputer, vorläufig (ohne Standverbrauch)':'')+(s.staleSince?' · Ende vom Auto noch nicht gemeldet, angezeigt bis zu den letzten Daten':'');
     $('statsTripName').value=t.name||'';$('statsTripCategory').value=t.category||'';
     $('statsTrip').scrollIntoView({behavior:'smooth',block:'start'});
     await warmupChart($('statsTripWarmup'),t,null);

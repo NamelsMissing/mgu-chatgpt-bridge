@@ -17,6 +17,7 @@ for(let t=start;t<end;t+=2000){
   const moving=t>=start+60000&&t<end-60000;
   rows.push(['speed',t,2000,moving?60:0,moving?60:0,moving?60:0,moving?60:0,4]);
   rows.push(['rpm',t,2000,moving?1800:780,moving?1800:780,moving?1800:780,moving?1800:780,4]);
+  if(moving)rows.push(['consumption',t,2000,6,5.5,6.5,6,4]);
 }
 for(let t=start,c=20,o=15;t<end;t+=10000,c=Math.min(90,c+1),o=Math.min(100,o+1))rows.push(['coolant',t,10000,c,c,c,c,1],['oil',t,10000,o,o,o,o,1]);
 const tripId='t'+start.toString(36)+'-abcdef';
@@ -48,13 +49,15 @@ const tripId='t'+start.toString(36)+'-abcdef';
   assert.equal(s.oil.max,100);assert.equal(s.oil.reached.ms,65*10000,'oil 15 -> 80 °C in 65 steps of 10 s');
   assert.equal(s.oil.reached.km,Math.round((650000-60000)/3600000*60*100)/100);
   assert.equal(s.coverage.speed,1);assert.equal(s.quality,'good');
-  assert.equal(s.fuel.available,false,'no consumption from unconfirmed tank units');
+  assert.equal(s.fuel.available,true,'board-computer consumption');
+  assert.equal(s.fuel.l100,6);assert.equal(s.fuel.litres,1.08,'6 l/100 km over 18 km');assert.equal(s.fuel.coveredKm,18);
   assert.equal(s.exteriorRaw,null);
 
   // Name, category, list.
   assert.equal((await db.update(V,tripId,'Arbeitsweg Montag','Arbeitsweg')).updated,true);
   let list=(await db.trips(V,cfg,{limit:10})).trips;
   assert.equal(list.length,1);assert.equal(list[0].name,'Arbeitsweg Montag');assert.equal(list[0].summary.distanceKm,18);
+  assert.equal(list[0].summary.staleSince,null,'closed trip');
   assert.equal((await db.trips('other-vehicle',cfg,{})).trips.length,0,'vehicles stay separate');
 
   // A trip whose start packet was lost is recovered from the end event.
@@ -63,13 +66,21 @@ const tripId='t'+start.toString(36)+'-abcdef';
   assert.equal(lost.partial,1);assert.equal(lost.start_ts,end+1800000);assert.equal(lost.summary.distanceKm,10);assert.equal(lost.summary.distanceSource,'odometer');
   assert.equal(lost.summary.quality,'poor');
 
+  // An open trip whose end the car has not sent yet stops at its last data instead of growing with the clock.
+  const openId='topen-000002',os0=end+5*3600000;
+  await db.ingest(V,[packet('aaaaaaaa-5-'+(T0+4),[['speed',os0,2000,30,30,30,30,1],['speed',os0+2000,2000,30,30,30,30,1]],[{type:'trip_start',trip:openId,at:os0,odo:1040,reason:'speed'}])],cfg);
+  const open=(await db.trip(V,openId,cfg)).trip;
+  assert.equal(open.status,'open');assert.equal(open.summary.durationMs,4000,'up to the last sample');assert.equal(open.summary.staleSince,os0+4000);
+  assert.equal(open.summary.fuel.available,false);
+  assert.equal((await db.trips(V,cfg,{limit:10})).trips.find(t=>t.id===openId).summary.staleSince,os0+4000);
+
   // Series: full resolution and downsampled with kept extremes.
   let series=(await db.series(V,'speed',start,end,5000)).series.speed;
   assert.equal(series.points.length,600);assert.equal(series.source,'raw');
   series=(await db.series(V,['speed','rpm'],start,end,50)).series;
   assert.ok(series.speed.points.length<=50&&series.rpm.points.length<=50);
   assert.equal(Math.max(...series.speed.points.map(p=>p[4])),60);assert.equal(Math.min(...series.speed.points.map(p=>p[3])),0,'min and max survive downsampling');
-  assert.equal(s.version,3);assert.equal(s.transOil,null,'no transmission oil samples, no invented value');
+  assert.equal(s.version,4);assert.equal(s.transOil,null,'no transmission oil samples, no invented value');
   assert.deepEqual(s.speedBandsMs,[0,0,18*60000,0,0],'60 km/h is the 60-100 band');
 
   // Overview for the statistics page.
@@ -97,11 +108,11 @@ const tripId='t'+start.toString(36)+'-abcdef';
 
   // Retention by age and size limit; trips stay.
   const stats=await db.stats(V);
-  assert.equal(stats.samples,rows.length+gr.length+gr2.length);assert.equal(stats.trips,4);
+  assert.equal(stats.samples,rows.length+gr.length+gr2.length+2);assert.equal(stats.trips,5);
   assert.ok(stats.signals.some(x=>x.id==='exteriorRaw'&&x.verification==='unverified'));
   let m=await db.maintain(V,{...cfg,rawDays:7});
-  assert.equal(m.removedByAge,rows.length+gr.length+gr2.length,'samples older than 7 days removed');
-  assert.equal((await db.stats(V)).trips,4,'trip summaries are kept');
+  assert.equal(m.removedByAge,rows.length+gr.length+gr2.length+2,'samples older than 7 days removed');
+  assert.equal((await db.stats(V)).trips,5,'trip summaries are kept');
   // Minute aggregates outlive the raw data, so old trips still have curves.
   const old=(await db.series(V,['oil','speed'],start,end,5000)).series;
   assert.equal(old.oil.source,'minute');assert.equal(old.oil.points.length,20);

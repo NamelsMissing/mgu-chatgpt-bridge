@@ -40,7 +40,8 @@ if new:
 db.execute("PRAGMA journal_mode=WAL")
 db.execute("PRAGMA foreign_keys=ON")
 SCHEMA = 2
-SUMMARY_VERSION = 3
+SUMMARY_VERSION = 4
+STALE_OPEN_MS = 15 * 60000   # open trip without new data for this long: show it up to its last data
 HOLD_MS = 600000   # on-change values continue up to 10 min within a trip (as on the MGU from 0.2.14)
 db.executescript("""
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -121,6 +122,12 @@ def overlap(a, pa, b, pb):
 
 def summarize(vid, trip, cfg):
     start, end = trip["start_ts"], trip["end_ts"] or int(time.time()*1000)
+    stale = None
+    if trip["end_ts"] is None:
+        # The MGU sends the trip end with its next packet. Until then an open trip must not grow with the clock.
+        last = db.execute("SELECT MAX(ts + duration_ms) FROM samples WHERE vehicle_id=? AND ts>=?", (vid, start)).fetchone()[0]
+        last = max(last or start, start)
+        if end - last >= STALE_OPEN_MS: end, stale = last, last
     total = max(end - start, 0)
     by = {}
     for sid, ts, dur, v, lo, hi, last in db.execute("""SELECT signal_id, ts, duration_ms, value, min, max, last FROM samples
@@ -165,6 +172,22 @@ def summarize(vid, trip, cfg):
         return {"start": rows[0][2], "min": min(r[3] for r in rows), "max": max(r[4] for r in rows),
                 "mean": round(sum(r[2] * r[1] for r in rows) / max(1, sum(r[1] for r in rows)), 1),
                 "threshold": thr, "reached": first_reach(sid, thr)}
+    def fuel(distance):
+        # Board-computer consumption (l/100 km) weighted by the distance driven in the same buckets.
+        cons = by.get("consumption", [])
+        if not cons: return {"available": False, "reason": "Kein Verbrauchswert vom Bordcomputer empfangen"}
+        v_at = {r[0]: r[2] for r in speed}
+        litres = km = 0.0
+        for r in cons:
+            v = v_at.get(r[0])
+            if v is None or v <= 3: continue
+            d = v * r[1] / 3600000.0
+            km += d; litres += r[2] * d / 100.0
+        if km < 0.5 or (distance and km < 0.5 * distance):
+            return {"available": False, "reason": "Zu wenig Strecke mit Verbrauchswert", "coveredKm": round(km, 2)}
+        l100 = litres / km * 100
+        return {"available": True, "l100": round(l100, 2), "litres": round(l100 * (distance or km) / 100, 2), "coveredKm": round(km, 2),
+                "source": "board_computer", "verification": "unverified", "idleNotCounted": True}
     def raw(sid):
         rows = by.get(sid, [])
         return {"first": rows[0][2], "last": rows[-1][5], "min": min(r[3] for r in rows), "max": max(r[4] for r in rows)} if rows else None
@@ -185,7 +208,7 @@ def summarize(vid, trip, cfg):
         "coolant": temp("coolant", cfg["coolantThresholdC"]), "oil": temp("oil", cfg["oilThresholdC"]),
         "transOil": temp("transOil", 60),
         "exteriorRaw": raw("exteriorRaw"), "fuelLevelRaw": raw("fuelLevelRaw"),
-        "fuel": {"available": False, "reason": "Tankfüllstand noch nicht in Litern bestätigt"},
+        "fuel": fuel(distance), "staleSince": stale,
         "coverage": {k: round(v, 3) for k, v in cover.items()},
         "quality": "good" if cover["speed"] >= 0.9 and cover["rpm"] >= 0.8 else "partial" if cover["speed"] >= 0.5 else "poor",
     }
@@ -327,7 +350,8 @@ with db:
                           "distanceKm": x["distanceKm"], "durationMs": x["durationMs"], "movingMs": x["movingMs"], "engineMs": x["engineMs"],
                           "idleMs": x["idleMs"], "maxSpeedKmh": x["maxSpeedKmh"], "speedBandsMs": x.get("speedBandsMs"),
                           "oilMax": (x["oil"] or {}).get("max"), "coolantMax": (x["coolant"] or {}).get("max"),
-                          "oilStart": (x["oil"] or {}).get("start"), "transOilMax": (x.get("transOil") or {}).get("max"), "quality": x["quality"]})
+                          "oilStart": (x["oil"] or {}).get("start"), "transOilMax": (x.get("transOil") or {}).get("max"), "quality": x["quality"],
+                          "l100": (x.get("fuel") or {}).get("l100"), "fuelLitres": (x.get("fuel") or {}).get("litres"), "staleSince": x.get("staleSince")})
         out = {"from": int(req["from"]), "to": int(req["to"]), "trips": trips}
     elif op == "reset":
         vid = vehicle(req["vehicle"], False)

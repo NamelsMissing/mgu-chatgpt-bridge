@@ -214,6 +214,19 @@
     "de.bmw.infotainment.personalization.UserAccountManager.valet"
    ]
   },
+  "de.bmw.infotainment.resetlogic.ResetLogic": {
+   "fields": {
+    "currentConsumption": {
+     "getter": true,
+     "notifier": true
+    }
+   },
+   "methods": [],
+   "events": [],
+   "instances": [
+    "1"
+   ]
+  },
   "de.bmw.infotainment.telematic.oap.AppBookmarks": {
    "fields": {},
    "methods": [

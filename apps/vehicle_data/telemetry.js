@@ -28,6 +28,8 @@ var PACKET_NAME = /^p-(\d{13})-(\d{6})-([0-9a-f]{8})\.json$/;
 var DEFAULTS = {
     enabled: true,
     idleEndMs: 10 * 60000,      // standstill without engine, readiness or movement ends a trip
+    busQuietMs: 3 * 60000,      // no vehicle sample at all for this long: the car is off, the condition is stale
+    sleepGapMs: 2 * 60000,      // tick() not called for this long: the head unit slept
     parkConfirmMs: 30000,       // a reported parked state must hold this long
     startSpeedKmh: 3,
     startHoldMs: 5000,          // moving above startSpeedKmh this long starts a trip
@@ -63,6 +65,17 @@ function decode(def, raw) {
         return { valid: true, value: code, name: name };
     }
     if (!isNum(x)) return { valid: false, reason: 'unexpected_shape_or_type' };
+    if (def.unitMember) {
+        var u = raw[def.unitMember], un = typeof u === 'string' ? u : nameOf(def.unitItems || {}, u);
+        if (def.validUnits.indexOf(un) === -1) return { valid: false, reason: 'unit_unsupported' };
+    }
+    if (def.scaleMember) {
+        // digit with its number of decimal places, as the board computer shows it (63 and 1 = 6.3)
+        var sc = raw[def.scaleMember];
+        if (!isNum(sc) || sc < 0 || sc > 3 || sc !== Math.floor(sc)) return { valid: false, reason: 'scale_invalid' };
+        if (def.invalid && def.invalid.indexOf(x) !== -1) return { valid: false, reason: 'invalid_value' };
+        x = x / Math.pow(10, sc);
+    }
     if ((def.invalid && def.invalid.indexOf(x) !== -1) || (isNum(def.invalidFrom) && x >= def.invalidFrom)) return { valid: false, reason: 'invalid_value' };
     var v = x * def.factor + (def.offset || 0);
     if (v < def.min || v > def.max) return { valid: false, reason: 'out_of_range' };
@@ -142,6 +155,7 @@ function TripDetector(config, saved) {
     this.speed = null;
     this.rpmPositiveAt = 0;
     this.lastOdo = null;
+    this.heardAt = 0;           // last SOME/IP sample of any signal
     this.events = [];
     if (saved && saved.trip && typeof saved.trip.id === 'string') this.saved = saved;
     if (saved && isNum(saved.lastOdo)) this.lastOdo = saved.lastOdo;
@@ -209,10 +223,25 @@ TripDetector.prototype.conditionSample = function (d, t) {
     }
     else this.parkedSince = null;
 };
+/**
+ * The head unit slept (the timer stood still) or the vehicle bus went quiet: the last vehicle condition
+ * is stale. Without this, a FAHREN from before the car was switched off kept the trip open forever.
+ */
+TripDetector.prototype.sleep = function (at, reason) {
+    if (this.trip) this.end(this.trip.lastActiveAt, reason);
+    this.condition = null;
+    this.parkedSince = null;
+    this.movingSince = null;
+    this.readySince = null;
+    this.speed = null;
+    this.rpmPositiveAt = 0;
+};
 TripDetector.prototype.tick = function (now) {
     if (!this.trip) return;
-    // Readiness or a running engine (also start-stop and coasting) keeps the trip.
-    if (this.condition && ACTIVE_CONDITIONS[this.condition.name]) this._active(now);
+    var quiet = now - this.heardAt >= this.c.busQuietMs;
+    // Readiness or a running engine (also start-stop and coasting) keeps the trip, but only while the bus talks.
+    // Credit only up to the last sample, so a car switched off ends at its last sign of life.
+    if (!quiet && this.condition && ACTIVE_CONDITIONS[this.condition.name]) this._active(Math.max(this.heardAt, now - this.c.busQuietMs));
     if (now - this.rpmPositiveAt < 30000) this._active(this.rpmPositiveAt);
     var still = !this.speed || this.speed.v <= this.c.startSpeedKmh;
     if (this.parkedSince !== null && still && now - this.parkedSince >= this.c.parkConfirmMs) this.end(this.trip.lastActiveAt, 'parked');
@@ -366,6 +395,7 @@ TelemetryRecorder.prototype.ingest = function (iface, field, raw) {
 };
 TelemetryRecorder.prototype._sample = function (def, d, t) {
     this.counters.received++;
+    this.trips.heardAt = t;
     if (!this.seen[def.id]) this.seen[def.id] = { first: new Date(t).toISOString(), valid: 0, invalid: 0 };
     if (def.kind === 'enum') {
         if (def.id === 'condition') this.trips.conditionSample(d, t);
@@ -435,6 +465,14 @@ TelemetryRecorder.prototype.tick = function () {
         }
     }
     if (!this.config.enabled) return;
+    var last = this.lastTickAt;
+    this.lastTickAt = t;
+    if (last && t - last >= this.config.sleepGapMs) {
+        // Nothing ran in between: stop the held values where the head unit fell asleep.
+        Object.keys(this.aggregators).forEach(function (id) { self.aggregators[id].cut(last, self.rows); });
+        this.enums = {};
+        this.trips.sleep(last, 'sleep');
+    }
     var active = !!this.trips.trip || this.trips.readySince !== null;
     Object.keys(this.aggregators).forEach(function (id) { self.aggregators[id].long = active; self.aggregators[id].roll(t, self.rows); });
     var tripBefore = this.trips.trip && this.trips.trip.id;

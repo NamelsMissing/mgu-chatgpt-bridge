@@ -187,6 +187,56 @@ test('trip without vehicle-condition signal ends after the standstill limit', ()
     assert.strictEqual(end.at, T0 + 99000, 'ends at the last movement');
 });
 
+test('car switched off: a stale FAHREN no longer keeps the trip (bus silent, head unit slept)', () => {
+    // Bus goes quiet while the last condition was FAHREN (no PARKEN arrived before the car slept).
+    let dir = tmp(), clock = { t: T0 };
+    let r = recorder(dir, clock);
+    const cond = (n) => r.ingest(IF.condition[0], IF.condition[1], RAW.condition(n));
+    cond('FAHREN');
+    for (let s = 0; s < 60; s++) { clock.t = T0 + s * 1000; r.ingest(IF.speed[0], IF.speed[1], RAW.speed(40)); r.tick(); }
+    assert.ok(r.trips.trip, 'driving');
+    tickUntil(r, clock, T0 + 59000 + 10 * 60000 + 1000);
+    assert.strictEqual(r.trips.trip, null, 'silent bus: the trip ends after the standstill limit');
+    r.flush(true);
+    let end = [].concat.apply([], packets(dir).map((p) => p.events)).find((e) => e.type === 'trip_end');
+    assert.strictEqual(end.reason, 'idle_timeout');
+    assert.strictEqual(end.at, T0 + 59000, 'ends at the last sample, not hours later');
+
+    // The head unit sleeps: the timer stops, then the next drive starts hours later with the same FAHREN.
+    dir = tmp(); clock = { t: T0 };
+    r = recorder(dir, clock);
+    r.ingest(IF.condition[0], IF.condition[1], RAW.condition('FAHREN'));
+    for (let s = 0; s < 60; s++) { clock.t = T0 + s * 1000; r.ingest(IF.speed[0], IF.speed[1], RAW.speed(40)); r.tick(); }
+    const first = r.trips.trip.id;
+    clock.t = T0 + 8 * 3600000;
+    r.tick();
+    assert.strictEqual(r.trips.trip, null, 'sleep closes the trip at once');
+    for (let s = 0; s < 60; s++) { clock.t = T0 + 8 * 3600000 + s * 1000; r.ingest(IF.speed[0], IF.speed[1], RAW.speed(40)); r.tick(); }
+    assert.ok(r.trips.trip && r.trips.trip.id !== first, 'the next drive is a new trip');
+    r.flush(true);
+    const ev = [].concat.apply([], packets(dir).map((p) => p.events));
+    end = ev.find((e) => e.type === 'trip_end');
+    assert.strictEqual(end.reason, 'sleep');
+    assert.strictEqual(end.trip, first);
+    assert.ok(end.at <= T0 + 60000, 'ended before the sleep');
+    const rows = [].concat.apply([], packets(dir).map((p) => p.rows)).filter((x) => x[0] === 'speed');
+    assert.ok(!rows.some((x) => x[1] > T0 + 2 * 60000 && x[1] < T0 + 8 * 3600000), 'no held speed across the sleep');
+});
+
+test('board-computer consumption: digits with decimal places, only in l/100 km', () => {
+    const c = def('consumption');
+    const raw = (digit, scale, unit) => ({ consumptionCombustionCurrentScale: scale, consumptionCombustionCurrentDigit: digit,
+        consumptionElectricCurrentScale: 0, consumptionElectricCurrentDigit: 0, combustionUnit: unit, electricUnit: 0 });
+    assert.strictEqual(T.decode(c, raw(63, 1, 'CONSUMPTION_KM')).value, 6.3);
+    assert.strictEqual(T.decode(c, raw(512, 2, 1)).value, 5.12, 'unit as number');
+    assert.strictEqual(T.decode(c, raw(7, 0, 'CONSUMPTION_KM')).value, 7);
+    assert.strictEqual(T.decode(c, raw(63, 1, 'CONSUMPTION_KML')).reason, 'unit_unsupported');
+    assert.strictEqual(T.decode(c, raw(63, 1, 'CONSUMPTION_US')).reason, 'unit_unsupported');
+    assert.strictEqual(T.decode(c, raw(63, 9, 'CONSUMPTION_KM')).reason, 'scale_invalid');
+    assert.strictEqual(T.decode(c, raw(65535, 1, 'CONSUMPTION_KM')).reason, 'invalid_value');
+    assert.strictEqual(T.decode(c, raw(1500, 1, 'CONSUMPTION_KM')).reason, 'out_of_range');
+});
+
 test('engine running without moving (heating up, aux heating) is no trip', () => {
     const dir = tmp(), clock = { t: T0 };
     const r = recorder(dir, clock);
