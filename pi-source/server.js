@@ -15,7 +15,7 @@ const githubDiagnostics=require('./github-diagnostics');
 const serviceReference=require('./service-reference');
 const telemetry=require('./telemetry');
 const {URL}=require('node:url');
-const SERVER_VERSION='0.14.4'; // Also embedded in server-rendered HTML for safe browser refresh.
+const SERVER_VERSION='0.14.5'; // Also embedded in server-rendered HTML for safe browser refresh.
 const loadEnv=(file)=>{if(!fs.existsSync(file))return;for(const line of fs.readFileSync(file,'utf8').split(/\r?\n/)){const m=/^([A-Z_]+)=(.*)$/.exec(line.trim());if(m&&!process.env[m[1]])process.env[m[1]]=m[2];}};
 loadEnv(path.join(__dirname,'.env'));
 const PORT=Number(process.env.PORT||8790), HOST=process.env.HOST||'127.0.0.1';
@@ -2249,8 +2249,10 @@ function route(req,res){const url=new URL(req.url,'http://localhost');const p=ur
     return send(res,200,{...r,trip:trip?{id:trip.id,start:trip.start_ts,end:trip.end_ts,status:trip.status}:null});
   }
   if(p==='/api/v1/telemetry/overview'&&req.method==='GET'){
-    const from=Number(q.get('from')),to=Number(q.get('to'));
-    if(!Number.isFinite(from)||!Number.isFinite(to)||to<from||to-from>20*366*86400000)return fail(res,400,'Ungültiger Zeitraum');
+    let from=Number(q.get('from'));const to=Number(q.get('to'));
+    if(!Number.isFinite(from)||!Number.isFinite(to)||to<from)return fail(res,400,'Ungültiger Zeitraum');
+    // „Gesamter Zeitraum“ kommt als from=0: auf 20 Jahre begrenzen statt abzulehnen.
+    from=Math.max(from,to-20*366*86400000);
     return send(res,200,await telemetryDb.overview(telemetryVehicle(),st.telemetry.settings,from,to));
   }
   if(p==='/api/v1/telemetry/reset'&&req.method==='POST'){

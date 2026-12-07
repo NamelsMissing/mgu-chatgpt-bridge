@@ -100,6 +100,10 @@ async function stop(child){if(child&&child.exitCode===null&&child.signalCode===n
     assert.equal((await api('/telemetry/trips/'+id,'POST',{name:'Testfahrt',category:'Arbeitsweg'})).body.trip.name,'Testfahrt');
     assert.equal((await api('/telemetry/trips/'+id,'POST',{category:'Rennstrecke'})).status,400);
     assert.equal((await api('/telemetry/trips/t1-zzzzzz')).status,404);
+    // „Gesamter Zeitraum“ sends from=0 (more than 20 years): the Pi limits it instead of failing.
+    const all=await api('/telemetry/overview?from=0&to='+Date.now());
+    assert.equal(all.status,200,'whole period');assert.ok(all.body.trips.some(t=>t.id===id));
+    assert.equal((await api('/telemetry/overview?from=5&to=1')).status,400);
     assert.equal((await api('/telemetry/trips/..%2f..')).status,404);
     const series=(await api('/telemetry/series?signal=speed&from='+T0+'&to='+(T0+1500000)+'&max=100')).body;
     assert.ok(series.series.speed.points.length<=100&&series.series.speed.points.length>50);
