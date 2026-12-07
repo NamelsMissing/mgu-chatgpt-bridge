@@ -133,6 +133,8 @@ Der [Prüfbericht zu 0.10.3](docs/PRUEFBERICHT-FAHRZEUGDATEN-0.10.3.md) dokument
 
 **Pi 0.12.1:** Website überarbeitet. Einheitliches dunkles Design wie auf der Statistikseite. Am iPhone sitzt die Reiterleiste unten (Chat, Fahrzeug, Statistik, Fehler, Freigaben); Diagnose, Konsole, Dateien und System liegen unter „Mehr“. Selbsterklärende Hinweistexte sind entfernt oder gekürzt. Fehlertext-Import, ECU-Vorlage und ChatGPT-Status sind nach System verschoben, Referenzdaten und Protokolle dort zusammengefasst.
 
+**Pi 0.14.7:** Fehlercodes: Oben stehen alle Codes, die beim letzten Auslesen im Fehlerspeicher standen, egal ob aktuell vorhanden oder nur gespeichert. Im Verlauf stehen nur Codes, die nicht mehr im Fehlerspeicher sind. Der Statusfilter „Nur aktuell vorhanden“ kürzt die Liste auf Fehler, die gerade anliegen.
+
 **Pi 0.14.6:** Der Reiter „Fehler“ zeigt nur noch Aktuelles: die Check-Control-Meldungen der letzten Liste vom Fahrzeug (bei ausgeschaltetem Auto die letzte bekannte Liste) und die im letzten Scan aktuell vorhandenen Fehlercodes. Einzeln empfangene Meldungen mit unbekanntem Status, erloschene Meldungen und nur gespeicherte oder frühere Fehlercodes stehen im jeweiligen „Verlauf“.
 
 **Pi 0.14.5:** „Gesamter Zeitraum“ unter Statistiken funktioniert wieder. Die Seite fragt dafür ab dem Jahr 1970 an; der Pi lehnte alles über 20 Jahre als „Ungültiger Zeitraum“ ab und begrenzt den Zeitraum jetzt stattdessen.

@@ -133,9 +133,9 @@ let displayedFaults=null;
 for(const id of ['faultEcu','faultState','faultQuery'])$(id).oninput=()=>{if(displayedFaults)renderFaults(displayedFaults);};
 function setFaultBadge(f){
  const active=f.checkControl.active.length;
- const dtcs=f.faultMemory.latest?f.faultMemory.latest.dtcs.filter(d=>d.active).length:0;
+ const dtcs=f.faultMemory.latest?f.faultMemory.latest.dtcs.length:0;
  const n=active+dtcs;
- $('faultBadge').title=active+' aktuelle Check-Control-Meldungen · '+dtcs+' aktuelle Fehlercodes';
+ $('faultBadge').title=active+' aktuelle Check-Control-Meldungen · '+dtcs+' Fehlercodes im Fehlerspeicher';
  $('faultBadge').textContent=String(n);$('faultBadge').hidden=!n;
 }
 function dtcRow(d,extra){
@@ -231,12 +231,12 @@ function renderFaults(f){
  const query=$('faultQuery').value.trim().toLowerCase(),status=$('faultState').value;
  const matches=d=>(!filter.value||filter.value===String(d.ecu))&&(!status||(d.bits||[]).includes(status))&&
   (!query||[d.code,d.title,d.description,d.ecuName,d.referenceVariant,...(d.referenceCandidates||[]).flatMap(c=>[c.title,c.variant])].some(x=>String(x||'').toLowerCase().includes(query)));
- $('faultCounts').textContent=latest?latest.dtcs.filter(d=>d.active).length+' aktuelle Fehlercodes · '+latest.dtcs.filter(d=>!d.active).length+' gespeicherte im Verlauf':'Noch kein DTC-Scan';
+ $('faultCounts').textContent=latest?latest.dtcs.length+' Fehlercodes im Fehlerspeicher · davon '+latest.dtcs.filter(d=>d.active).length+' aktuell vorhanden':'Noch kein DTC-Scan';
  $('faultInfo').textContent=!latest?(last&&last.error?'Letzter Versuch '+stamp(last.readAt)+' fehlgeschlagen: '+last.error:'Noch nicht ausgelesen. Das passiert bei jedem Fahrzeugstart einmal automatisch.')
   :'Ausgelesen '+stamp(latest.readAt)+': '+latest.dtcs.length+' Codes aus '+latest.ecus.length+' Steuergeräten'+(last&&last.error&&last.readAt!==latest.readAt?' · letzter Versuch fehlgeschlagen: '+last.error:'');
  if(latest){
-  const byEcu=new Map();for(const d of latest.dtcs.filter(d=>d.active&&matches(d))){if(!byEcu.has(d.ecu))byEcu.set(d.ecu,[]);byEcu.get(d.ecu).push(d);}
-  if(!byEcu.size)list.appendChild(txt('p',latest.dtcs.some(d=>d.active)?'Keine passenden aktuellen Fehlercodes.':'Keine aktuellen Fehlercodes.','hint'));
+  const byEcu=new Map();for(const d of latest.dtcs.filter(matches)){if(!byEcu.has(d.ecu))byEcu.set(d.ecu,[]);byEcu.get(d.ecu).push(d);}
+  if(!byEcu.size)list.appendChild(txt('p',latest.dtcs.length?'Keine passenden Fehlercodes.':'Fehlerspeicher leer.','hint'));
   for(const [ecu,codes] of byEcu){
    const box=txt('div','','service-entry');box.appendChild(txt('strong',codes[0].ecuName+' (0x'+ecu.toString(16).toUpperCase().padStart(2,'0')+')'));
    for(const d of codes)box.appendChild(dtcRow(d,[d.statusHex,d.firstSeen?'erstmals '+stamp(d.firstSeen):'',d.lastSeen?'zuletzt '+stamp(d.lastSeen):''].filter(Boolean).join(' · ')));
@@ -246,10 +246,8 @@ function renderFaults(f){
   if(refused.length)list.appendChild(txt('p','Ohne Antwort oder abgelehnt: '+refused.map(e=>e.ecuName+(e.nrc?' ('+e.nrc+')':'')).join(', '),'hint'));
  }
  const earlier=$('faultEarlier');earlier.replaceChildren();
- // Gespeichert, aber im letzten Scan nicht aktuell vorhanden: gehört in den Verlauf.
- const stored=latest?latest.dtcs.filter(d=>!d.active&&matches(d)):[];
- for(const d of stored)earlier.appendChild(dtcRow(d,d.ecuName+' · gespeichert, im letzten Scan nicht aktuell'+(d.lastSeen?' · zuletzt '+stamp(d.lastSeen):'')));
- if(!fm.earlier.length&&!stored.length)earlier.appendChild(txt('p','Keine.','hint'));
+ // Verlauf: nur Codes, die nicht mehr im aktuellen Fehlerspeicher stehen.
+ if(!fm.earlier.length)earlier.appendChild(txt('p','Keine.','hint'));
  for(const k of fm.earlier.filter(matches))earlier.appendChild(dtcRow(k,k.ecuName+' · zuletzt '+stamp(k.lastSeen)+
   (k.noLongerReportedAt?' · seit '+stamp(k.noLongerReportedAt)+' im Scan nicht mehr gemeldet':' · im letzten Scan nicht beobachtet')));
 }

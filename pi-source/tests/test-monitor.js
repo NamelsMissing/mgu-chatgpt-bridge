@@ -340,10 +340,10 @@ with zipfile.ZipFile(sys.argv[1],'w') as z:
   const html=fs.readFileSync(path.join(__dirname,'../public/index.html'),'utf8'),js=fs.readFileSync(path.join(__dirname,'../public/app.js'),'utf8');
   for(const id of ['faults','ccActive','ccEvents','faultRead','faultList','faultEarlier','tyreList','dpfPanel','dpfRegens','notifyEnabled','notifyServer','notifyTopic','notifyTest','notifyLog','pollInfo','faultBadge'])
    assert.match(html,new RegExp('id="'+id+'"'),'Missing UI element: '+id);
-  // Unter Fehler nur das Aktuelle: Check-Control aus der letzten Liste, DTC aktuell vorhanden; der Rest im Verlauf.
+  // Unter Fehler nur das Aktuelle: Check-Control aus der letzten Liste, alle DTC im aktuellen Fehlerspeicher; der Rest im Verlauf.
   assert.match(js,/for\(const c of current\)/);assert.doesNotMatch(js,/\[\.\.\.cc\.active,\.\.\.received\]/);
-  assert.match(js,/latest\.dtcs\.filter\(d=>d\.active&&matches\(d\)\)/);
-  assert.match(js,/gespeichert, im letzten Scan nicht aktuell/);
+  assert.match(js,/latest\.dtcs\.filter\(matches\)/,'every code in the fault memory is current');
+  assert.match(html,/<option value="testFailed">Nur aktuell vorhanden<\/option>/,'short view: present now only');
   assert.match(js,/empfangen · Aktivstatus unbekannt/,'unconfirmed messages stay in the history');
   assert.match(js,/Technischer Abfragestatus/);
   assert.match(js,/\/faults\/read/);assert.match(js,/\/notify\/test/);
