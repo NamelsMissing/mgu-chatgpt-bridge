@@ -370,13 +370,13 @@
     <p class="hint" id="faultCounts"></p>
     <div class="toolbar">
       <label>Steuergerät <select id="faultEcu"><option value="">Alle</option></select></label>
-      <label>Status <select id="faultState"><option value="">Alle</option><option value="testFailed">Aktuell vorhanden</option><option value="pendingDTC">Vorläufig</option><option value="confirmedDTC">Bestätigt</option></select></label>
+      <label>Status <select id="faultState"><option value="">Alle</option><option value="pendingDTC">Vorläufig</option><option value="confirmedDTC">Bestätigt</option></select></label>
       <label>Suche <input id="faultQuery" type="search" placeholder="Code oder Fehlertext"></label>
       <label>Fahrzeug <select id="faultArchive"><option value="">Aktuelle Kopplung</option></select></label>
     </div>
     <div id="faultList"></div>
     <details>
-      <summary>Frühere Fehlercodes</summary>
+      <summary>Verlauf</summary>
       <div id="faultEarlier"></div>
     </details>
     <p class="hint">Nur lesend, es wird nichts gelöscht.</p>

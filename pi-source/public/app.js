@@ -132,11 +132,10 @@ const DTC_LABELS={ACTIVE:'aktuell vorhanden','WARNING LAMP':'Warnanzeige angefor
 let displayedFaults=null;
 for(const id of ['faultEcu','faultState','faultQuery'])$(id).oninput=()=>{if(displayedFaults)renderFaults(displayedFaults);};
 function setFaultBadge(f){
- const active=f.checkControl.active.filter(row=>!row.stale).length;
- const received=(f.checkControl.received||[]).length;
+ const active=f.checkControl.active.length;
  const dtcs=f.faultMemory.latest?f.faultMemory.latest.dtcs.filter(d=>d.active).length:0;
  const n=active+dtcs;
- $('faultBadge').title=active+' bestätigte aktuelle Check-Control-Meldungen · '+received+' Meldungen mit unbekanntem Aktivstatus · '+dtcs+' aktive DTCs im letzten Scan';
+ $('faultBadge').title=active+' aktuelle Check-Control-Meldungen · '+dtcs+' aktuelle Fehlercodes';
  $('faultBadge').textContent=String(n);$('faultBadge').hidden=!n;
 }
 function dtcRow(d,extra){
@@ -167,19 +166,17 @@ function dtcRow(d,extra){
 }
 function renderCheckControl(act,cc,poll){
  act.replaceChildren();
- const received=cc.received||[];
- if(cc.status!=='read')act.appendChild(txt('p',cc.status==='stale'?
-  'Zuletzt bekannter Fahrzeugstand.':'Eine vollständige aktuelle Meldungsliste liegt noch nicht vor.','hint'));
- else act.appendChild(txt('p',cc.active.length?'Vollständige Liste empfangen · '+stamp(cc.listAt):'Beim Listenabruf '+stamp(cc.listAt)+' waren keine Meldungen aktiv.','hint'));
+ // Nur die aktuellste vollständige Liste. Einzeln empfangene oder erloschene Meldungen stehen im Verlauf.
+ const current=cc.active;
+ if(!cc.listAt)act.appendChild(txt('p',current.length?'Vom Fahrzeug gemeldet, vollständige Liste steht noch aus.':'Noch keine vollständige Meldungsliste vom Fahrzeug.','hint'));
+ else act.appendChild(txt('p',current.length?'Stand '+stamp(cc.listAt)+(cc.status==='stale'?' (Auto aus, letzte Liste)':''):'Keine aktiven Meldungen · Stand '+stamp(cc.listAt),'hint'));
  const ccStyle={RED:['critical','⚠','Kritisch'],YELLOW:['warning','⚠','Warnung'],ORANGE:['warning','⚠','Warnung'],
   GREEN:['ok','ⓘ',null],WHITE:['neutral','ⓘ',null],DEFAULT:['neutral','ⓘ',null]};
- for(const c of [...cc.active,...received]){
+ for(const c of current){
   const [style,icon,severity]=ccStyle[c.color]||ccStyle.DEFAULT;
   const card=txt('div','','service-entry cc-message cc-'+style);
   card.appendChild(txt('strong',icon+' '+(c.text||'Meldung '+c.id)));
-  const status=c.active===null?'Aktivstatus nicht bestätigt':c.stale?'Zuletzt als aktiv bestätigt':'Bestätigt aktiv';
-  const time=c.active===null?'Empfangen '+stamp(c.at):'Seit '+stamp(c.since)+' · zuletzt '+stamp(c.lastSeen);
-  card.appendChild(txt('p',[status,c.stale&&c.active===null?'zuletzt bekannt':null,severity,time].filter(Boolean).join(' · '),'hint'));
+  card.appendChild(txt('p',[severity,'Seit '+stamp(c.since)].filter(Boolean).join(' · '),'hint'));
   const details=document.createElement('details');
   details.appendChild(txt('summary',c.description?'Beschreibung und technische Details':'Technische Details'));
   if(c.description)details.appendChild(txt('p',c.description,'notes'));
@@ -189,7 +186,7 @@ function renderCheckControl(act,cc,poll){
   card.appendChild(details);
   act.appendChild(card);
  }
- if(cc.status!=='read'){
+ if(cc.status!=='read'&&cc.status!=='stale'){
   const tech=txt('details','');
   tech.appendChild(txt('summary','Technischer Abfragestatus'));
   const causes={failed:'Listenabruf fehlgeschlagen.',unavailable:'Provider bzw. Listenquelle nicht verfügbar.',
@@ -234,12 +231,12 @@ function renderFaults(f){
  const query=$('faultQuery').value.trim().toLowerCase(),status=$('faultState').value;
  const matches=d=>(!filter.value||filter.value===String(d.ecu))&&(!status||(d.bits||[]).includes(status))&&
   (!query||[d.code,d.title,d.description,d.ecuName,d.referenceVariant,...(d.referenceCandidates||[]).flatMap(c=>[c.title,c.variant])].some(x=>String(x||'').toLowerCase().includes(query)));
- $('faultCounts').textContent=f.checkControl.active.length+' Check-Control zuletzt bestätigt aktiv · '+received.length+' mit unbekanntem Aktivstatus · '+(latest?latest.dtcs.length+' DTC insgesamt · '+latest.dtcs.filter(d=>d.active).length+' aktuell vorhanden im letzten Scan':'Noch kein DTC-Scan');
+ $('faultCounts').textContent=latest?latest.dtcs.filter(d=>d.active).length+' aktuelle Fehlercodes · '+latest.dtcs.filter(d=>!d.active).length+' gespeicherte im Verlauf':'Noch kein DTC-Scan';
  $('faultInfo').textContent=!latest?(last&&last.error?'Letzter Versuch '+stamp(last.readAt)+' fehlgeschlagen: '+last.error:'Noch nicht ausgelesen. Das passiert bei jedem Fahrzeugstart einmal automatisch.')
   :'Ausgelesen '+stamp(latest.readAt)+': '+latest.dtcs.length+' Codes aus '+latest.ecus.length+' Steuergeräten'+(last&&last.error&&last.readAt!==latest.readAt?' · letzter Versuch fehlgeschlagen: '+last.error:'');
  if(latest){
-  const byEcu=new Map();for(const d of latest.dtcs.filter(matches)){if(!byEcu.has(d.ecu))byEcu.set(d.ecu,[]);byEcu.get(d.ecu).push(d);}
-  if(!byEcu.size)list.appendChild(txt('p',latest.dtcs.length?'Keine passenden Fehlercodes.':'Keine passenden Fehlercodes im abgefragten Statusfilter des Fahrzeugs.','hint'));
+  const byEcu=new Map();for(const d of latest.dtcs.filter(d=>d.active&&matches(d))){if(!byEcu.has(d.ecu))byEcu.set(d.ecu,[]);byEcu.get(d.ecu).push(d);}
+  if(!byEcu.size)list.appendChild(txt('p',latest.dtcs.some(d=>d.active)?'Keine passenden aktuellen Fehlercodes.':'Keine aktuellen Fehlercodes.','hint'));
   for(const [ecu,codes] of byEcu){
    const box=txt('div','','service-entry');box.appendChild(txt('strong',codes[0].ecuName+' (0x'+ecu.toString(16).toUpperCase().padStart(2,'0')+')'));
    for(const d of codes)box.appendChild(dtcRow(d,[d.statusHex,d.firstSeen?'erstmals '+stamp(d.firstSeen):'',d.lastSeen?'zuletzt '+stamp(d.lastSeen):''].filter(Boolean).join(' · ')));
@@ -249,7 +246,10 @@ function renderFaults(f){
   if(refused.length)list.appendChild(txt('p','Ohne Antwort oder abgelehnt: '+refused.map(e=>e.ecuName+(e.nrc?' ('+e.nrc+')':'')).join(', '),'hint'));
  }
  const earlier=$('faultEarlier');earlier.replaceChildren();
- if(!fm.earlier.length)earlier.appendChild(txt('p','Keine.','hint'));
+ // Gespeichert, aber im letzten Scan nicht aktuell vorhanden: gehört in den Verlauf.
+ const stored=latest?latest.dtcs.filter(d=>!d.active&&matches(d)):[];
+ for(const d of stored)earlier.appendChild(dtcRow(d,d.ecuName+' · gespeichert, im letzten Scan nicht aktuell'+(d.lastSeen?' · zuletzt '+stamp(d.lastSeen):'')));
+ if(!fm.earlier.length&&!stored.length)earlier.appendChild(txt('p','Keine.','hint'));
  for(const k of fm.earlier.filter(matches))earlier.appendChild(dtcRow(k,k.ecuName+' · zuletzt '+stamp(k.lastSeen)+
   (k.noLongerReportedAt?' · seit '+stamp(k.noLongerReportedAt)+' im Scan nicht mehr gemeldet':' · im letzten Scan nicht beobachtet')));
 }
@@ -670,7 +670,7 @@ function dueLine(d){
 function renderVehicle(v){
  vehicleData=v;
  const ccPanel=$('vehicleCheckControl');
- ccPanel.hidden=!(v.checkControl?.active.length||v.checkControl?.received.length);
+ ccPanel.hidden=!v.checkControl?.active.length;
  if(!ccPanel.hidden)renderCheckControl($('vehicleCheckControlList'),v.checkControl,v.poll||{});
  renderTyres(v.tyres||null);renderDpf(v.dpf||null);
  const m=v.mileage;
