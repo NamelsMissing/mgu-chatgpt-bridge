@@ -100,6 +100,9 @@ function decodeServiceHistory(r) {
             date: isoDate(d.yearOfService, d.monthOfService, d.dayOfService),
             km: uint(s && s.mileage, 0xFFFFFFF0),
             dealer: s && s.dealerInfo && typeof s.dealerInfo.dealerNumber === 'string' ? s.dealerInfo.dealerNumber.trim().slice(0, 40) : '',
+            // ARG_FLAG_BMW_HAENDLER of the diagnosis job (1 BMW dealer, 0 independent);
+            // passed on raw – MotorScope checks it by reading back what it wrote.
+            dealerType: s && s.dealerInfo && (typeof s.dealerInfo.whichDealer === 'number' || typeof s.dealerInfo.whichDealer === 'string') ? s.dealerInfo.whichDealer : null,
             status: enumName(s && s.serviceStatus, HISTORY_STATUS),
             correction: s && s.correctionNumber,
             services: entries.slice(0, 30).map((e) => {

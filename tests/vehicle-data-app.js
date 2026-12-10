@@ -88,6 +88,7 @@ assert.strictEqual(h.status, 'E_OK');
 assert.deepStrictEqual(h.sets.map((s) => s.date), ['2026-04-01', '2024-11-07'], 'newest first');
 assert.deepStrictEqual(h.sets[0].services.map((s) => s.label), ['Code 1', 'Code 4', 'Code 250']);
 assert.strictEqual(h.sets[0].status, 'SERVICE_CARRIED_OUT_LATE'); assert.strictEqual(h.sets[1].dealer, '12345');
+assert.strictEqual(h.sets[1].dealerType, 1); assert.strictEqual(h.sets[0].dealerType, null);
 assert.strictEqual(V.decodeServiceHistory({ statusOperation: 2 }).status, 'E_FILE_IS_EMPTY');
 
 const serviceCodes=V.decodeServiceHistory({statusOperation:0,dataSets:[{serviceEntries:
