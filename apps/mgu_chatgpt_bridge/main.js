@@ -11,10 +11,11 @@ mgu.run({async start(ctx){
  ctx.ui.onClick('BTN_SYSTEM',()=>request('diagnostic','system'));
  let consoleQr=false;
  ctx.ui.onClick('BTN_CONSOLE',()=>{consoleQr=true;request('console-link');});
+ ctx.ui.onClick('BTN_MOTORSCOPE',()=>request('motorscope-new-code'));
  ctx.loop('MAIN',1,async()=>{
   reload();const cv=ctx.canvas(1600,520);cv.clear('#081320');cv.roundRect(24,20,1552,480,24,'#13253b');
   cv.text('BMW AI ASSISTANT',58,91,42,'#ecf7ff',{font:'bold'});
-  cv.text('ID7 / Version 0.2.2  |  Netzwerk + Pi + Handy-Terminal',60,131,21,'#a8c6e5');
+  cv.text('ID7 / Version 0.2.3  |  Netzwerk + Pi + Handy-Terminal + MotorScope',60,131,21,'#a8c6e5');
   const ts=info&&info.tailscale||{},p=info&&info.pairing||{};
   let qrLink='',phase='',instruction='';
   if(!info){phase='DIENST NICHT ERREICHBAR';instruction='BMW AI Companion Agent aus deinem MGU Store installieren.';}
@@ -31,6 +32,10 @@ mgu.run({async start(ctx){
   cv.text(instruction.slice(0,78),62,292,23,'#e7f3ff');
   if(info&&info.lastMessage)cv.text(String(info.lastMessage).slice(0,79),62,341,19,'#9dc5ef');
   if(info&&info.lastDiagnostic)cv.text('Letzte Systemdiagnose: '+info.lastDiagnostic.preset,62,385,20,'#b9d8f5');
+  // MotorScope (car hotspot): address and pairing code for the service history.
+  const ms=info&&info.motorscope;
+  if(ms)cv.text((ms.listening?'MotorScope: '+ms.address+'  Code '+ms.code+(ms.paired?'  ('+ms.paired+' gekoppelt)':''):
+   ms.enabled?'MotorScope: Fahrzeug-Hotspot einschalten':'MotorScope: aus').slice(0,90),62,412,21,ms.listening?'#69e2ac':'#ffd18f');
   if(qrLink)try{drawQR(cv,qrLink,1194,113,290);}catch(e){cv.text(('QR: '+e.message).slice(0,36),1150,302,17,'#ffad83');}
   if(error)cv.text(error.slice(0,100),62,435,20,'#ffc27b');
   cv.text('Privates Tailnet. Keine Router-Portfreigabe. Keine Fahrzeugsteuerung.',62,474,19,'#86b4e4');

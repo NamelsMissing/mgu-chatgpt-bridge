@@ -481,9 +481,11 @@ mgu.run({
         setInterval(() => {
             let req;
             try { req = JSON.parse(fs.readFileSync(path.join(dataDir, REQUEST_FILE), 'utf8')); } catch (e) { return; }
-            if (!req || typeof req.id !== 'string' || req.id === lastRequest || req.type !== 'faultMemory') return;
+            if (!req || typeof req.id !== 'string' || req.id === lastRequest || (req.type !== 'faultMemory' && req.type !== 'serviceHistory')) return;
             if (!Number.isFinite(Date.parse(req.at)) || Math.abs(Date.parse(req.at) - Date.now()) > 90000) return;
             lastRequest = req.id;
+            // MotorScope (over the companion agent's hotspot link) asks for a fresh service history.
+            if (req.type === 'serviceHistory') { readHistory('motorscope'); return; }
             readFaultMemory(req.id.slice(0, 64));
         }, 3000);
 

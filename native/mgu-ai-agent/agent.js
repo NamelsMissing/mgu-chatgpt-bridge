@@ -5,13 +5,14 @@ var http=require('http'),fs=require('fs'),path=require('path'),crypto=require('c
 var shell=require('./shell');
 var oapApps=require('./apps');
 var outbox=require('./telemetry-outbox');
+var motorscopeLink=require('./motorscope-link');
 var ROOT='/var/opt/mgu-ai-agent',CONFIG=process.env.MGU_AI_CONFIG||ROOT+'/config.json';
 var DATA=process.env.MGU_AI_DATA||ROOT+'/data';
 var PORT=Number(process.env.MGU_AI_PORT||18766);
 // Vehicle values come only from the read-only "Vehicle Data" app (mgu-apps), which writes this
 // file into its own data directory. Nothing is simulated; without the file, vehicle data is unavailable.
 var OAP_APPS=process.env.MGU_AI_OAP_APPS||'/var/opt/public/oap',VEHICLE_FILE='bmw-vehicle-data.json';
-var VEHICLE_STALE_MS=90000,AGENT_VERSION='0.2.16';
+var VEHICLE_STALE_MS=90000,AGENT_VERSION='0.2.17';
 function installedVehicleApps(){
  var result=[];
  try{fs.readdirSync(OAP_APPS).forEach(function(dir){
@@ -107,6 +108,15 @@ function readFaultMemory(cb){
   cb(result);}
 }
 var PRESETS=['system','network','audio','services','storage','bridge','recent_logs','vehicle'];
+// Ask Vehicle Data to read the service history again (MotorScope link).
+function requestServiceHistory(){
+ var best=vehicleSnapshot();
+ if(!best.dir)throw Error(best.reason||'Vehicle Data nicht gefunden');
+ var id=crypto.randomBytes(12).toString('hex'),req=path.join(best.dir,'bmw-vehicle-request.json'),tmp=req+'.'+id;
+ fs.writeFileSync(tmp,JSON.stringify({id:id,type:'serviceHistory',at:new Date().toISOString()}),{mode:420,flag:'wx'});
+ fs.renameSync(tmp,req);
+}
+var link=null;
 function mkdir(d){if(!fs.existsSync(d))fs.mkdirSync(d,0o700);}
 function init(silent){mkdir(ROOT);mkdir(DATA);if(fs.existsSync(CONFIG))throw Error('Configuration already exists; will not replace secret');var token=crypto.randomBytes(32).toString('hex');fs.writeFileSync(CONFIG,JSON.stringify({token:token,enabled:true,allowActions:false,piOrigin:''},null,2)+'\n',{mode:0o600});fs.chmodSync(CONFIG,0o600);if(!silent)console.log('MGU token created. Copy securely to the Pi MGU_TOKEN setting: '+token);}
 function cfg(){var c=JSON.parse(fs.readFileSync(CONFIG,'utf8'));if(!c.token||c.token.length<32||!c.enabled)throw Error('Agent disabled/missing token');return c;}
@@ -221,7 +231,8 @@ function emitUI(){
  if(Date.now()-uiBridgeAt>=30000){uiBridge=bridgeInfo();uiBridgeAt=Date.now();}
  var value={version:AGENT_VERSION,paired:!!latest.paired,tailscale:network,pairing:pairingInfo(network.tailIP),
   webConsoleUrl:latest.webConsoleUrl||'',at:new Date().toISOString(),lastMessage:latest.message,lastDiagnostic:latest.lastDiagnostic,
-  remoteAccess:'Tailscale backend only; no separate Tailscale app is required',vehicleDataVerified:false,vehicleControlsEnabled:false,bridge:uiBridge};
+  remoteAccess:'Tailscale backend only; no separate Tailscale app is required',vehicleDataVerified:false,vehicleControlsEnabled:false,bridge:uiBridge,
+  motorscope:link?link.status():null};
  dirs.forEach(function(dir){
   try{
    var f=path.join(dir,'bmw-ai-status.json'),tmp=f+'.tmp';
@@ -229,7 +240,7 @@ function emitUI(){
   }catch(e){}
  });
 }
-function localRequests(){appDataDirs().forEach(function(dir){var f=path.join(dir,'bmw-ai-request.json');try{if(!fs.existsSync(f))return;var b=fs.readFileSync(f,'utf8');fs.unlinkSync(f);if(b.length>1000)return;var d=JSON.parse(b);if(d.action==='diagnostic'&&['system','network','audio','bridge'].indexOf(d.preset)>=0){var result=diag(d.preset);latest.lastDiagnostic={preset:d.preset,at:result.at,preview:JSON.stringify(result.values).slice(0,350)};fs.writeFileSync(path.join(DATA,'last-local-diagnostic.json'),JSON.stringify(result),{mode:0o600});}if(d.action==='network-connect')connectTailscale();if(d.action==='refresh'){latest.message='Status aktualisiert';}if(d.action==='pair')beginPair();if(d.action==='console-link'){
+function localRequests(){appDataDirs().forEach(function(dir){var f=path.join(dir,'bmw-ai-request.json');try{if(!fs.existsSync(f))return;var b=fs.readFileSync(f,'utf8');fs.unlinkSync(f);if(b.length>1000)return;var d=JSON.parse(b);if(d.action==='diagnostic'&&['system','network','audio','bridge'].indexOf(d.preset)>=0){var result=diag(d.preset);latest.lastDiagnostic={preset:d.preset,at:result.at,preview:JSON.stringify(result.values).slice(0,350)};fs.writeFileSync(path.join(DATA,'last-local-diagnostic.json'),JSON.stringify(result),{mode:0o600});}if(d.action==='network-connect')connectTailscale();if(d.action==='refresh'){latest.message='Status aktualisiert';}if(d.action==='pair')beginPair();if(d.action==='motorscope-new-code'&&link){link.newCode();latest.message='Neuer MotorScope-Code erzeugt; alte Kopplungen entfernt.';}if(d.action==='console-link'){
  var origin=String(cfg().piOrigin||'').replace(/\/+$/,'')||autoPiOrigin();
  // Public QR shows only a URL. The protected terminal still requires Pi login and Tailscale.
  if(/^https:\/\/[a-z0-9.-]+\.ts\.net$/i.test(origin)){
@@ -273,5 +284,7 @@ function app(req,res){(async function(){var c=cfg(),raw=(req.headers.authorizati
  if(req.method==='POST'&&url==='/v1/actions')return json(res,501,{error:'Vehicle control adapter not implemented or verified. Nothing executed.',requested:b.action});
  return json(res,404,{error:'Not found'});
  })().catch(function(e){json(res,400,{error:String(e.message).slice(0,200)});});}
-if(require.main===module){if(process.argv[2]==='init'){init(false);process.exit(0);}if(!fs.existsSync(CONFIG))init(true);cfg();if(!Number.isInteger(PORT)||PORT<1024||PORT>65535)throw Error('Invalid port');http.createServer(app).listen(PORT,'127.0.0.1',function(){console.log('BMW MGU companion agent listening on local loopback port '+PORT);});setInterval(localRequests,3000);localRequests();}
-module.exports={vehicleData:vehicleData,readFaultMemory:readFaultMemory,diag:diag,pathAllowed:pathAllowed,app:app,beginPair:beginPair,claimPair:claimPair,pairingInfo:pairingInfo,connectTailscale:connectTailscale,autoPiOrigin:autoPiOrigin,tsNetworkStatus:tsNetworkStatus,safeTailscaleLoginUrl:safeTailscaleLoginUrl};
+if(require.main===module){if(process.argv[2]==='init'){init(false);process.exit(0);}if(!fs.existsSync(CONFIG))init(true);cfg();if(!Number.isInteger(PORT)||PORT<1024||PORT>65535)throw Error('Invalid port');http.createServer(app).listen(PORT,'127.0.0.1',function(){console.log('BMW MGU companion agent listening on local loopback port '+PORT);});
+ link=motorscopeLink.create({dataDir:DATA,vehicleData:function(){return vehicleData();},requestHistory:requestServiceHistory,log:function(m){console.log(m);}});
+ try{link.start();}catch(e){console.log('motorscope link: '+e.message);}setInterval(localRequests,3000);localRequests();}
+module.exports={requestServiceHistory:requestServiceHistory,vehicleData:vehicleData,readFaultMemory:readFaultMemory,diag:diag,pathAllowed:pathAllowed,app:app,beginPair:beginPair,claimPair:claimPair,pairingInfo:pairingInfo,connectTailscale:connectTailscale,autoPiOrigin:autoPiOrigin,tsNetworkStatus:tsNetworkStatus,safeTailscaleLoginUrl:safeTailscaleLoginUrl};

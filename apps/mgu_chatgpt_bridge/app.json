@@ -2,7 +2,7 @@
   "id": "mgu_chatgpt_bridge",
   "title": "MGU Analysis Bridge / BMW AI",
   "description": "BMW AI: Tailscale pairing and QR launch of a login-protected mobile MGU terminal",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "vendor": "Private MGU ID7 project",
   "loggingId": "OGPT",
   "iconGlyph": "AI",
@@ -32,6 +32,10 @@
         [
           "BTN_CONSOLE",
           "Handy-Terminal QR"
+        ],
+        [
+          "BTN_MOTORSCOPE",
+          "Neuer MotorScope-Code"
         ]
       ]
     }

@@ -12,6 +12,7 @@ const FILES = [
     'native/mgu-ai-agent/telemetry-outbox.js',
     'native/mgu-ai-agent/shell.js',
     'native/mgu-ai-agent/apps.js',
+    'native/mgu-ai-agent/motorscope-link.js',
 ];
 const RULES = [
     [/\?\.(?!\d)/, 'optional chaining (Node 14)'],
