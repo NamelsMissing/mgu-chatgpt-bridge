@@ -24,10 +24,13 @@ for (const [iface, fields] of Object.entries(spec.signals)) {
 }
 assert.ok(!('cBSReset' in spec.signals['de.bmw.infotainment.ConditionBasedServicesLegacy']));
 assert.ok(!/signals\.set\(|cBSReset|sendTasuRequest/.test(src), 'nothing is written to the car');
-// Diagnostics: only the two read services, enforced by ReadOnlyDiag.
+// Diagnostics: the two read services, enforced by ReadOnlyDiag; control only per approved request (ecu_request.js).
 const calls = src.match(/\.(functional|physical|send)\(\s*(0x[0-9A-Fa-f]+|[A-Za-z_.]+)/g) || [];
 assert.deepStrictEqual(calls.map((c) => c.replace(/\s+/g, '')), ['.send(target', '.functional(0x19'], 'only the guarded send and the 0x19 read');
-assert.ok(/if \(sid !== 0x19 && sid !== 0x22\) throw/.test(src) && /data\[0\] !== 0x02/.test(src));
+assert.ok(/if \(sid !== 0x19 && sid !== 0x22 && !control\) throw/.test(src) && /data\[0\] !== 0x02/.test(src));
+// Control services (0x2E/0x2F/0x31, session 01/03) only while an approved request holds the transport open.
+assert.ok(/const control = this\.controlAllowed === true && target !== 0xDF/.test(src), 'control needs the per-request opening');
+assert.strictEqual((src.match(/controlAllowed = /g) || []).length, 2, 'opened by ECU.run for one request, closed in finally');
 assert.strictEqual(spec.mguAppStartType, 'autostart');
 assert.ok(/AUTOSTART_APPS = \("vehicle_data",\)/.test(fs.readFileSync(path.join(root, 'tools/build_store_app.py'), 'utf8')));
 assert.strictEqual(JSON.parse(fs.readFileSync(path.join(root, 'mgu-repo.json'), 'utf8')).components.find((c) => c.id === 'vehicle_data').build.python, 'tools/build_store_app.py');

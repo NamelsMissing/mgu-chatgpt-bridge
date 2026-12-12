@@ -364,11 +364,14 @@ $('chatInput').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault()
 window.bmwAIInjectTranscript=function(text){$('chatInput').value=String(text||'').slice(0,8000);$('chatInput').focus();};
 
 // ----- Freigaben -----
-const JOB_TYPES={status:'MGU-Status abfragen',diagnostic:'Systemdiagnose',list:'Verzeichnis auflisten',download:'Datei abrufen',console:'Shell-Befehl (root)',action:'Fahrzeugfunktion',faults:'Fehlerspeicher auslesen',apps:'MGU-Apps auflisten',app_logs:'App-Logs und Fehler lesen'};
+const JOB_TYPES={status:'MGU-Status abfragen',diagnostic:'Systemdiagnose',list:'Verzeichnis auflisten',download:'Datei abrufen',console:'Shell-Befehl (root)',action:'Fahrzeugfunktion',faults:'Fehlerspeicher auslesen',apps:'MGU-Apps auflisten',app_logs:'App-Logs und Fehler lesen',ecu_read:'Steuergerät lesen',ecu_control:'Steuergerät steuern (verändert das Auto)'};
+const hx=(n,w)=>'0x'+Number(n).toString(16).toUpperCase().padStart(w,'0');
+function ecuJobText(p,type){return type==='ecu_read'?'Steuergerät '+hx(p.ecu,2)+' · Kennung '+hx(p.did,4)+' (UDS 22)':
+ 'Steuergerät '+hx(p.ecu,2)+' · UDS '+Number(p.service).toString(16).toUpperCase()+' '+p.data+(p.session==='extended'?' · Extended Session':'');}
 const JOB_STATES={pending:'Wartet auf Freigabe',running:'Läuft',done:'Erledigt',failed:'Fehlgeschlagen',rejected:'Abgelehnt',expired:'Abgelaufen'};
 function setJobBadge(count){const b=$('jobBadge');b.textContent=String(count);b.hidden=!count;}
 function jobCard(j){
- const fromClaude=j.source==='claude',payload=j.payload||{},detail=payload.command||payload.path||payload.preset||payload.action||(payload.app?'App: '+payload.app+' · '+payload.lines+' Zeilen':'');
+ const fromClaude=j.source==='claude',payload=j.payload||{},detail=j.type==='ecu_read'||j.type==='ecu_control'?ecuJobText(payload,j.type):payload.command||payload.path||payload.preset||payload.action||(payload.app?'App: '+payload.app+' · '+payload.lines+' Zeilen':'');
  const panel=txt('div','','panel job job-'+j.status),head=txt('div','','job-head');
  head.appendChild(txt('strong',JOB_TYPES[j.type]||j.type));
  head.appendChild(txt('span',fromClaude?'Claude':j.conversationId?'Chat':'Website','pill '+(fromClaude?'pill-claude':'pill-off')));
@@ -378,6 +381,7 @@ function jobCard(j){
  if(j.reason)panel.appendChild(txt('p',j.reason));
  if(j.status==='pending'){
   if(fromClaude)panel.appendChild(txt('p','Vorschlag von Claude. Nach deiner Freigabe wird das Ergebnis an Claude übermittelt.','hint'));
+  if(j.manualOnly)panel.appendChild(txt('p',j.type==='ecu_control'?'⚠ Verändert ein Steuergerät. Wird nie automatisch freigegeben und nur im Stand ausgeführt. Prüfe Befehl und Begründung.':'⚠ Spricht den Diagnosekanal direkt an. Wird nie automatisch freigegeben.','cc-message cc-warning'));
   const actions=txt('div','','actions');
   for(const choice of ['approve','reject']){
    const b=txt('button',choice==='approve'?'Einmalig freigeben':'Ablehnen',choice==='reject'?'danger':'');
@@ -2076,3 +2080,64 @@ $('mguAppLogDownload').onclick=()=>{
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([parts.join('\n')],{type:'text/plain'}));
   a.download=(d.app.id||d.app.dir)+'-logs-'+d.at.slice(0,19).replace(/[:T]/g,'-')+'.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
 };
+
+// ----- Diagnose: Steuergeräte (PRG-Liste, Lesen per 0x22, Steuern nur mit Bestätigung) -----
+async function refreshEcuCatalog(){
+  try{const c=await api('/ecu/catalog');$('ecuCatalogInfo').textContent=c?c.count+' Kennungen aus '+c.files.length+' PRG-Dateien · importiert '+stamp(c.importedAt):'PRG-Liste nicht geladen. Lesen geht trotzdem mit Adresse und Kennung, dann nur als Rohbytes.';}
+  catch(e){$('ecuCatalogInfo').textContent=consoleHumanError(e);}
+}
+function ecuShow(title,r){
+  const out=$('ecuOutput');out.hidden=false;
+  const d=r.decoded;
+  const lines=[title,
+    r.ok?'Antwort: '+r.reply:r.nrc!=null?'Abgelehnt: NRC 0x'+Number(r.nrc).toString(16).toUpperCase()+(r.nrcText?' ('+r.nrcText+')':''):'Fehler: '+(r.error||'keine Antwort'),
+    d?(d.raw?'Rohbytes: '+(r.payload||'')+(d.note?' · '+d.note:''):(d.name||'')+(d.info&&d.info!==d.name?' – '+d.info:'')+': '+d.value+(d.unit&&d.unit!=='-'?' '+d.unit:'')+(d.rawValue!==undefined?' (roh '+d.rawValue+')':'')):null,
+    r.sessionChange&&!r.sessionChange.ok?'Extended Session abgelehnt':null].filter(Boolean);
+  out.textContent=lines.join('\n');
+}
+async function ecuRead(ecu,did,label){
+  const out=$('ecuOutput');out.hidden=false;out.textContent='Lese '+ecu+' '+did+' …';
+  try{ecuShow((label||'')+' '+ecu+' / '+did,await api('/ecu/read','POST',{ecu,did}));}
+  catch(e){out.textContent=consoleHumanError(e);}
+}
+$('ecuSearch').onsubmit=async event=>{
+  event.preventDefault();
+  const list=$('ecuResults');list.replaceChildren(txt('p','Suche …','hint'));
+  const params=new URLSearchParams({q:$('ecuQuery').value.trim(),limit:'60'});
+  if($('ecuAddr').value.trim())params.set('ecu',$('ecuAddr').value.trim());
+  if($('ecuService').value)params.set('service',$('ecuService').value);
+  try{
+    const r=await api('/ecu/functions?'+params);list.replaceChildren();
+    if(!r.functions.length)list.appendChild(txt('p','Nichts gefunden.','hint'));
+    for(const f of r.functions){
+      const row=txt('div','','list-row'),info=txt('div','','request-info');
+      info.appendChild(txt('strong',f.did+' · '+(f.info||f.name)));
+      info.appendChild(txt('span',[f.file+(f.ecu?' ('+f.ecu+')':' (Adresse unbekannt)'),f.name!==f.info?f.name:null,f.unit&&f.unit!=='-'?f.unit:null,'Dienste '+f.services.join('/'),f.structured?'mehrere Felder':null].filter(Boolean).join(' · '),'hint'));
+      row.appendChild(info);
+      if(f.services.includes('22')&&f.ecu){const b=txt('button','Lesen','secondary');b.onclick=()=>ecuRead(f.ecu,f.did,f.info||f.name);row.appendChild(b);}
+      if(f.services.some(x=>['2E','2F','31'].includes(x))&&f.ecu){
+        const b=txt('button','Steuern …','secondary');
+        b.onclick=()=>{const svc=f.services.find(x=>['31','2F','2E'].includes(x));$('ecuCtlAddr').value=f.ecu;$('ecuCtlService').value='0x'+svc;
+          $('ecuCtlData').value=(svc==='31'?'01 ':'')+f.did.slice(2,4)+' '+f.did.slice(4,6)+' ';$('ecuControl').open=true;$('ecuCtlConfirm').checked=false;$('ecuControl').scrollIntoView({behavior:'smooth'});};
+        row.appendChild(b);
+      }
+      list.appendChild(row);
+    }
+  }catch(e){list.replaceChildren(txt('p',consoleHumanError(e),'hint'));}
+};
+$('ecuImportButton').onclick=async()=>{
+  const f=$('ecuCsv').files[0];if(!f){notice('Bitte zuerst die CSV wählen.');return;}
+  $('ecuCatalogInfo').textContent='Importiere …';
+  try{const r=await api('/ecu/catalog','POST',{csv:await f.text()});notice(r.count+' Kennungen importiert.');$('ecuImport').open=false;}
+  catch(e){notice(consoleHumanError(e));}
+  refreshEcuCatalog();
+};
+$('ecuCtlSend').onclick=async()=>{
+  if(!$('ecuCtlConfirm').checked){notice('Bitte bestätigen, dass du weißt, was der Befehl bewirkt.');return;}
+  const body={ecu:$('ecuCtlAddr').value.trim(),service:$('ecuCtlService').value,data:$('ecuCtlData').value.trim(),session:$('ecuCtlSession').value,confirm:true};
+  const out=$('ecuOutput');out.hidden=false;out.textContent='Sende '+body.ecu+' '+body.service+' '+body.data+' …';
+  $('ecuCtlConfirm').checked=false;
+  try{ecuShow('Steuerbefehl '+body.ecu+' '+body.service+' '+body.data,await api('/ecu/control','POST',body));}
+  catch(e){out.textContent=consoleHumanError(e);}
+};
+refreshEcuCatalog();

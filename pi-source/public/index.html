@@ -387,6 +387,36 @@
 <section id="diag" class="tab" hidden>
   <h2>Diagnose</h2>
 
+  <div class="panel" id="ecuPanel">
+    <div class="section-head"><h3>Steuergeräte</h3></div>
+    <p class="hint" id="ecuCatalogInfo">PRG-Liste nicht geladen.</p>
+    <details id="ecuImport">
+      <summary>PRG-Liste importieren</summary>
+      <p class="hint">03_Diagnosefunktionen.csv aus deiner PRG-Offline-Analyse. Bleibt auf dem Pi.</p>
+      <div class="toolbar"><input id="ecuCsv" type="file" accept=".csv,text/csv"><button id="ecuImportButton" class="secondary">Importieren</button></div>
+    </details>
+    <form id="ecuSearch" class="toolbar">
+      <label>Suche <input id="ecuQuery" type="search" placeholder="z. B. getriebeoel temperatur oder 0x6000"></label>
+      <label>Adresse <input id="ecuAddr" placeholder="0x18" size="5"></label>
+      <label>Dienst <select id="ecuService"><option value="">Alle</option><option value="22">22 Lesen</option><option value="2E">2E Schreiben</option><option value="2F">2F Ansteuern</option><option value="31">31 Routine</option></select></label>
+      <button type="submit" class="secondary">Suchen</button>
+    </form>
+    <div id="ecuResults"></div>
+    <pre id="ecuOutput" class="app-log" hidden></pre>
+    <details id="ecuControl">
+      <summary>Steuern (verändert das Auto)</summary>
+      <p class="hint">0x2E schreiben, 0x2F ansteuern, 0x31 Routine. Nur im Stand. Kein Reset, kein Fehlerspeicher löschen, kein Flashen.</p>
+      <div class="toolbar">
+        <label>Adresse <input id="ecuCtlAddr" placeholder="0x40" size="5"></label>
+        <label>Dienst <select id="ecuCtlService"><option value="0x31">31 Routine</option><option value="0x2F">2F Ansteuern</option><option value="0x2E">2E Schreiben</option></select></label>
+        <label>Daten <input id="ecuCtlData" placeholder="01 0F 0C" size="22"></label>
+        <label>Sitzung <select id="ecuCtlSession"><option value="default">Standard</option><option value="extended">Extended</option></select></label>
+      </div>
+      <label class="check"><input type="checkbox" id="ecuCtlConfirm"> Ich weiß, was dieser Befehl im Auto bewirkt.</label>
+      <button id="ecuCtlSend" class="danger">Befehl senden</button>
+    </details>
+  </div>
+
   <div class="panel" id="mguAppsPanel">
     <div class="section-head"><h3>MGU-Apps</h3><button id="mguAppsRefresh" class="secondary">Laden</button></div>
     <p class="hint" id="mguAppsInfo">Logs und Fehler der installierten Apps.</p>

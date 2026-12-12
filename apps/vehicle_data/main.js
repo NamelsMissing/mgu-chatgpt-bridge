@@ -30,6 +30,7 @@ const CHECK_CONTROL = 'de.bmw.infotainment.checkcontrol.CheckControlMaster';
 const KOMBI = 'de.bmw.infotainment.KombiInterface_2';
 const TPMS = 'de.bmw.infotainment.vehicle.TPMSInternalData';
 const DiagnosticQueue = require('./diagnostic_queue');
+const ECU = require('./ecu_request.js');
 const REQUEST_FILE = 'bmw-vehicle-request.json';
 const HISTORY_EVERY_MS = 6 * 3600 * 1000;
 const DTC_PARAMS = [0x02, 0x0C];               // reportDTCByStatusMask: pending + confirmed
@@ -49,10 +50,15 @@ const ascii = (s) => String(s).replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace
     .replace(/Ö/g, 'Oe').replace(/Ü/g, 'Ue').replace(/ß/g, 'ss').replace(/[^\x20-\x7e]/g, '?');
 const km = (n) => (n === null || n === undefined ? '--' : String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',') + ' km');
 
-/** The head unit's diagnostic transport, limited to reading: 0x19 and 0x22 only. */
+/**
+ * The head unit's diagnostic transport, limited to reading: 0x19 and 0x22 only. A control request the owner
+ * approved on the Pi opens it for exactly that request to 0x2E/0x2F/0x31 and the default/extended session.
+ */
 class ReadOnlyDiag extends Diag {
     async send(target, sid, data, opts) {
-        if (sid !== 0x19 && sid !== 0x22) throw new Error('Vehicle Data only reads (refused service 0x' + sid.toString(16) + ')');
+        const control = this.controlAllowed === true && target !== 0xDF &&
+            (ECU.CONTROL[sid] || (sid === 0x10 && data && (data[0] === 0x01 || data[0] === 0x03)));
+        if (sid !== 0x19 && sid !== 0x22 && !control) throw new Error('Vehicle Data only reads (refused service 0x' + sid.toString(16) + ')');
         if (sid === 0x19 && (!data || data[0] !== 0x02)) throw new Error('Vehicle Data only reads the fault memory by status mask');
         return super.send(target, sid, data, opts);
     }
@@ -79,7 +85,8 @@ mgu.run({
             recorder = new TelemetryRecorder({ dataDir, log });
             recorderStatus = recorder.status();
         } catch (e) { log.warn('telemetry recorder: ' + e); }
-        snap.extra = () => Object.assign({}, faults.document(), { recorder: recorderStatus });
+        let ecuResult = null;
+        snap.extra = () => Object.assign({}, faults.document(), { recorder: recorderStatus, ecuRequest: ecuResult });
         const flush = (force) => { try { snap.flush(force); } catch (e) { log.warn('vehicle snapshot: ' + e); } };
         flush(true);
         setInterval(() => flush(true), 20000);
@@ -362,6 +369,26 @@ mgu.run({
                 notice = 'Fault memory: '+ascii(String(e.message||e)).slice(0,100);
             } finally { flush(true); }
         }
+        // One approved UDS request to one control unit (companion agent, approved on the Pi).
+        async function ecuRequest(requestId, req) {
+            let result;
+            try {
+                const r = ECU.validate(req);
+                notice = 'Control unit request ...';
+                await withDiag('ecu', requestId, async () => {
+                    result = await ECU.run(diag, r, {
+                        allow: (open) => { diag.controlAllowed = open; },
+                        moving: () => !!(recorder && recorder.trips && recorder.trips.speed > 2),
+                    });
+                });
+                log.info('ECU request ' + r.mode + ' 0x' + r.ecu.toString(16) + ' ' + (result ? result.request + ' -> ' + (result.reply || result.error) : 'no result'));
+            } catch (e) {
+                result = { ok: false, error: String(e.code || e.message || e).slice(0, 200), at: new Date().toISOString() };
+            } finally { if (diag) diag.controlAllowed = false; }
+            ecuResult = Object.assign({ requestId: requestId }, result || { ok: false, error: 'no result' });
+            notice = ecuResult.ok ? 'Control unit answered' : 'Control unit request: ' + ascii(String(ecuResult.error || ecuResult.nrcText || 'rejected')).slice(0, 80);
+            flush(true);
+        }
         async function readDpf() {
             if (dpfRunning) return;
             dpfRunning=true;
@@ -481,11 +508,12 @@ mgu.run({
         setInterval(() => {
             let req;
             try { req = JSON.parse(fs.readFileSync(path.join(dataDir, REQUEST_FILE), 'utf8')); } catch (e) { return; }
-            if (!req || typeof req.id !== 'string' || req.id === lastRequest || (req.type !== 'faultMemory' && req.type !== 'serviceHistory')) return;
+            if (!req || typeof req.id !== 'string' || req.id === lastRequest || ['faultMemory', 'serviceHistory', 'ecu'].indexOf(req.type) === -1) return;
             if (!Number.isFinite(Date.parse(req.at)) || Math.abs(Date.parse(req.at) - Date.now()) > 90000) return;
             lastRequest = req.id;
             // MotorScope (over the companion agent's hotspot link) asks for a fresh service history.
             if (req.type === 'serviceHistory') { readHistory('motorscope'); return; }
+            if (req.type === 'ecu') { ecuRequest(req.id.slice(0, 64), req.ecu); return; }
             readFaultMemory(req.id.slice(0, 64));
         }, 3000);
 

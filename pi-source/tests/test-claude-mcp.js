@@ -32,6 +32,8 @@ const PUBLIC='bmw-ai-pi.example-tailnet.ts.net',CALLBACK='https://claude.ai/api/
    mguCalls.push(req.method+' '+req.url+' '+raw);
    if(req.url==='/v1/shell'){res.writeHead(200,{'content-type':'application/json'});return res.end(JSON.stringify({stdout:'cinemo_options.xml\n',exitCode:0,shell:true}));}
    if(req.url==='/v1/apps/logs'){res.writeHead(200,{'content-type':'application/json'});return res.end(JSON.stringify({app:{dir:'oap_3',id:'active-sound'},errors:['2026-11-27T09:00:00Z ERROR sink missing'],logs:[],reports:[],skipped:[]}));}
+   if(req.url==='/v1/vehicle/ecu'){const b=JSON.parse(raw);res.writeHead(200,{'content-type':'application/json'});
+    return res.end(JSON.stringify(b.mode==='read'?{requestId:'x',ok:true,mode:'read',reply:'62 60 00 6E',payload:'6E'}:{requestId:'y',ok:true,mode:'control',reply:'71 01 0F 0C 00',payload:'00',session:b.session}));}
    if(req.url==='/v1/files/read'){res.writeHead(200,{'content-type':'application/octet-stream'});return res.end('audio.route=carplay\n');}
    res.writeHead(404);res.end('{}');
   });
@@ -153,7 +155,7 @@ const PUBLIC='bmw-ai-pi.example-tailnet.ts.net',CALLBACK='https://claude.ai/api/
   assert.equal(r.status,202);
   assert.equal((await pub('/mcp',{headers:{authorization:'Bearer '+tokens.access_token}})).status,405);
   const tools=(await rpc(tokens.access_token,'tools/list')).data.result.tools;
-  assert.equal(tools.length,13);
+  assert.equal(tools.length,16);
   const fjob=(await tool(tokens.access_token,'request_fault_memory_read',{reason:'Fehlerspeicher prüfen'})).data;
   assert.equal(fjob.type,'faults');assert.equal(fjob.status,'pending');
   assert.equal((await site('POST','/api/v1/jobs/'+fjob.job_id+'/reject')).status,200);
@@ -196,6 +198,45 @@ const PUBLIC='bmw-ai-pi.example-tailnet.ts.net',CALLBACK='https://claude.ai/api/
   const old=await site('GET','/api/v1/mgu/apps');
   assert.equal(old.status,502);assert.match(old.data.error,/0\.2\.16/);
   assert.ok(tools.some(t=>t.name==='request_app_list'));
+
+  // 8c. Steuergeräte: PRG-Liste suchen, Lesen (auch automatisch freigebbar), Steuern NIE automatisch.
+  const csv='"Datei","ARG","ID","RESULTNAME","INFO","EINHEIT","LABEL","L/H","DATENTYP","NAME","MUL","DIV","ADD","SG_ADR","SERVICE","ARG_TABELLE","RES_TABELLE","Funktionskategorie"\n'+
+    '"GSZFBCE.prg","_GETRIEBEOELTEMPERATUR","0x6000","STAT_GETRIEBEOELTEMPERATUR_WERT","GETRIEBEOELTEMPERATUR","°C","-","High","unsigned char","-","1.0","1.0","-40.0","-","22;2C","-","-","Lesen/Messwert"\n'+
+    '"BDC_G05.prg","STEUERN_TEST","0x0F0C","-","Testroutine","-","-","-","-","-","-","-","-","-","31","-","-","Routine"\n';
+  assert.equal((await site('POST','/api/v1/ecu/catalog',{csv:'"a","b"\n'})).status,400,'wrong columns');
+  const imported=await site('POST','/api/v1/ecu/catalog',{csv});assert.equal(imported.status,201);assert.equal(imported.data.count,2);
+  const found=(await tool(tokens.access_token,'search_ecu_functions',{query:'getriebeoel'})).data;
+  assert.equal(found.functions.length,1);assert.equal(found.functions[0].did,'0x6000');assert.equal(found.functions[0].ecu,'0x18');
+  assert.deepEqual(found.functions[0].scale,{mul:1,div:1,add:-40});
+  assert.equal((await tool(tokens.access_token,'search_ecu_functions',{query:'0x0F0C',service:'31'})).data.functions[0].file,'BDC_G05');
+  assert.equal(tools.find(t=>t.name==='request_ecu_control').annotations.destructiveHint,true);
+  assert.equal((await site('POST','/api/v1/jobs/auto-approve',{enabled:true,hours:1})).status,200);
+  job=(await tool(tokens.access_token,'request_ecu_read',{ecu:'0x18',did:'0x6000',reason:'Getriebeöltemperatur prüfen'})).data;
+  const ecuRead=(await tool(tokens.access_token,'get_job_result',{job_id:job.job_id,wait_seconds:5})).data;
+  assert.equal(ecuRead.status,'done','reads follow auto-approval');
+  assert.equal(ecuRead.result.decoded.value,70);assert.equal(ecuRead.result.decoded.unit,'°C');assert.equal(ecuRead.result.ecuName,'EGS7 Getriebe');
+  assert.match(mguCalls[mguCalls.length-1],/POST \/v1\/vehicle\/ecu .*"mode":"read","ecu":24,"service":34,"data":"60 00"/);
+  assert.equal((await tool(tokens.access_token,'request_ecu_control',{ecu:'0x40',service:'0x31',data:'04 0F 0C',reason:'x'})).isError,true,'bad sub-function');
+  assert.equal((await tool(tokens.access_token,'request_ecu_control',{ecu:'0xDF',service:'0x31',data:'01 0F 0C',reason:'x'})).isError,true,'no functional address');
+  const callsBefore=mguCalls.length;
+  job=(await tool(tokens.access_token,'request_ecu_control',{ecu:'0x40',service:'0x31',data:'01 0F 0C',session:'extended',reason:'Testroutine starten, endet von selbst'})).data;
+  assert.equal(job.type,'ecu_control');
+  let pendingCtl=(await tool(tokens.access_token,'get_job_result',{job_id:job.job_id,wait_seconds:1})).data;
+  assert.equal(pendingCtl.status,'pending','control is never auto-approved');assert.equal(mguCalls.length,callsBefore);
+  const shown=(await site('GET','/api/v1/jobs')).data.jobs.find(j=>j.id===job.job_id);assert.equal(shown.manualOnly,true);
+  const backdoor=(await tool(tokens.access_token,'request_console_command',{command:'node -e "require(\'fs\').writeFileSync(\'/var/opt/public/oap/oap_1/data/bmw-vehicle-request.json\',\'{}\')"',reason:'x'})).data;
+  assert.equal((await tool(tokens.access_token,'get_job_result',{job_id:backdoor.job_id,wait_seconds:1})).data.status,'pending','shell access to the diagnostic channel is never automatic');
+  assert.equal((await site('POST','/api/v1/jobs/auto-approve',{enabled:true,hours:2})).status,200);
+  assert.equal((await tool(tokens.access_token,'get_job_result',{job_id:job.job_id})).data.status,'pending','switching auto-approval on again does not run it');
+  assert.equal((await site('POST','/api/v1/jobs/'+backdoor.job_id+'/reject')).status,200);
+  assert.equal((await site('POST','/api/v1/jobs/'+job.job_id+'/approve')).status,200);
+  const ctl=(await tool(tokens.access_token,'get_job_result',{job_id:job.job_id,wait_seconds:5})).data;
+  assert.equal(ctl.status,'done');assert.equal(ctl.result.reply,'71 01 0F 0C 00');
+  assert.match(mguCalls[mguCalls.length-1],/"mode":"control","ecu":64,"service":49,"data":"01 0F 0C","session":"extended"/);
+  assert.equal((await site('POST','/api/v1/ecu/control',{ecu:'0x40',service:'0x31',data:'01 0F 0C'})).status,400,'website needs the confirmation');
+  const own=await site('POST','/api/v1/ecu/control',{ecu:'0x40',service:'0x31',data:'01 0F 0C',confirm:true});assert.equal(own.status,200);
+  assert.equal((await site('POST','/api/v1/ecu/read',{ecu:'0x18',did:'6000'})).data.decoded.value,70);
+  assert.equal((await site('POST','/api/v1/jobs/auto-approve',{enabled:false})).status,200);
 
   // 9. Abgelehnt bleibt abgelehnt; fremde Aufträge sind für Claude unsichtbar.
   job=(await tool(tokens.access_token,'request_file_download',{path:'/etc/cinemo/cinemo_options.conf',reason:'Audio-Routing lesen'})).data;

@@ -12,7 +12,7 @@ var PORT=Number(process.env.MGU_AI_PORT||18766);
 // Vehicle values come only from the read-only "Vehicle Data" app (mgu-apps), which writes this
 // file into its own data directory. Nothing is simulated; without the file, vehicle data is unavailable.
 var OAP_APPS=process.env.MGU_AI_OAP_APPS||'/var/opt/public/oap',VEHICLE_FILE='bmw-vehicle-data.json';
-var VEHICLE_STALE_MS=90000,AGENT_VERSION='0.2.17';
+var VEHICLE_STALE_MS=90000,AGENT_VERSION='0.2.18';
 function installedVehicleApps(){
  var result=[];
  try{fs.readdirSync(OAP_APPS).forEach(function(dir){
@@ -78,6 +78,7 @@ function vehicleData(best){
   tyres:doc.tyres&&Array.isArray(doc.tyres.wheels)?{at:doc.tyres.at,source:doc.tyres.source,wheels:doc.tyres.wheels.slice(0,5).map(function(w){return {position:w.position,pressureBar:w.pressureBar,targetBar:w.targetBar,temperatureC:w.temperatureC,battery:w.battery};}),unverified:true}:null,
   faultMemory:doc.faultMemory&&typeof doc.faultMemory==='object'?{requestId:doc.faultMemory.requestId,readAt:doc.faultMemory.readAt,error:doc.faultMemory.error,ecus:array(doc.faultMemory.ecus).slice(0,120),dtcs:array(doc.faultMemory.dtcs).slice(0,600)}:null,
   dpf:doc.dpf&&typeof doc.dpf==='object'?doc.dpf:null,
+  ecuRequest:doc.ecuRequest&&typeof doc.ecuRequest==='object'?doc.ecuRequest:null,
   recorder:doc.recorder&&typeof doc.recorder==='object'?{enabled:doc.recorder.enabled,catalogVersion:doc.recorder.catalogVersion,trip:doc.recorder.trip||null,
     condition:doc.recorder.condition||null,buffer:doc.recorder.buffer||null,counters:doc.recorder.counters||null,idleEndMin:doc.recorder.idleEndMin,bufferMb:doc.recorder.bufferMb}:null};
 }
@@ -86,7 +87,7 @@ var faultReadPending=false;
 function readFaultMemory(cb){
  var best=vehicleSnapshot();
  if(!best.doc||best.state==='stale')return cb({status:503,body:{code:best.state,error:best.reason||'Vehicle Data meldet keinen aktuellen Heartbeat'}});
- if(faultReadPending)return cb({status:409,body:{code:'busy',error:'Eine Fehlerspeicherabfrage läuft bereits'}});
+ if(faultReadPending||ecuPending)return cb({status:409,body:{code:'busy',error:'Eine Fehlerspeicherabfrage läuft bereits'}});
  var id=crypto.randomBytes(12).toString('hex'),req=path.join(best.dir,'bmw-vehicle-request.json'),tmp=req+'.'+id,tries=0;
  try{
   fs.writeFileSync(tmp,JSON.stringify({id:id,type:'faultMemory',at:new Date().toISOString()}),{mode:420,flag:'wx'});
@@ -104,6 +105,38 @@ function readFaultMemory(cb){
   if(tries>=90)finish({status:504,body:{code:'diagnostic_timeout',error:'Vehicle Data hat innerhalb von 90 s nicht geantwortet'}});
  },1000);
  function finish(result){clearInterval(t);faultReadPending=false;
+  try{if(JSON.parse(fs.readFileSync(req,'utf8')).id===id)fs.unlinkSync(req);}catch(e){}
+  cb(result);}
+}
+// One UDS request to one control unit through Vehicle Data (approved on the Pi). Vehicle Data checks it again:
+// read = 0x22 only; control = 0x2E/0x2F/0x31, optional extended session, refused while driving.
+var ecuPending=false;
+function ecuRequest(body,cb){
+ var b=body||{},mode=b.mode,ecu=b.ecu,service=b.service,data=typeof b.data==='string'?b.data:'';
+ if(mode!=='read'&&mode!=='control')return cb({status:400,body:{code:'bad_mode',error:'mode: read oder control'}});
+ if(typeof ecu!=='number'||ecu%1||ecu<1||ecu>0xDE)return cb({status:400,body:{code:'bad_ecu',error:'ecu: physische Adresse 0x01..0xDE'}});
+ if([0x22,0x2E,0x2F,0x31].indexOf(service)===-1||(mode==='read')!==(service===0x22))return cb({status:400,body:{code:'service_refused',error:'Dienst nicht erlaubt'}});
+ if(data.length>200||!/^[0-9a-fA-F\s]*$/.test(data))return cb({status:400,body:{code:'bad_data',error:'data: Hex-Bytes'}});
+ var best=vehicleSnapshot();
+ if(!best.doc||best.state==='stale')return cb({status:503,body:{code:best.state,error:best.reason||'Vehicle Data meldet keinen aktuellen Heartbeat'}});
+ if(ecuPending||faultReadPending)return cb({status:409,body:{code:'busy',error:'Eine Diagnoseabfrage läuft bereits'}});
+ var id=crypto.randomBytes(12).toString('hex'),req=path.join(best.dir,'bmw-vehicle-request.json'),tmp=req+'.'+id,tries=0;
+ try{
+  fs.writeFileSync(tmp,JSON.stringify({id:id,type:'ecu',at:new Date().toISOString(),ecu:{mode:mode,ecu:ecu,service:service,data:data,session:b.session==='extended'?'extended':'default'}}),{mode:420,flag:'wx'});
+  fs.renameSync(tmp,req);
+ }catch(e){
+  try{fs.unlinkSync(tmp);}catch(ignore){}
+  return cb({status:502,body:{code:'request_ipc',error:'Vehicle Data IPC: '+(e.code||'write failed')}});
+ }
+ ecuPending=true;
+ var t=setInterval(function(){
+  tries++;
+  var current=vehicleSnapshot(),r=vehicleData(current).ecuRequest;
+  if(current.state==='stale')return finish({status:503,body:{code:'stale',error:'Vehicle Data hat während der Diagnose aufgehört zu antworten'}});
+  if(r&&r.requestId===id)return finish({status:200,body:r});
+  if(tries>=75)finish({status:504,body:{code:'diagnostic_timeout',error:'Vehicle Data hat innerhalb von 75 s nicht geantwortet (Vehicle Data ab 0.2.19 nötig)'}});
+ },1000);
+ function finish(result){clearInterval(t);ecuPending=false;
   try{if(JSON.parse(fs.readFileSync(req,'utf8')).id===id)fs.unlinkSync(req);}catch(e){}
   cb(result);}
 }
@@ -267,6 +300,7 @@ function app(req,res){(async function(){var c=cfg(),raw=(req.headers.authorizati
   return json(res,404,{error:'Not found'});
  }
  if(req.method==='POST'&&url==='/v1/vehicle/fault-memory')return readFaultMemory(function(r){json(res,r.status,r.body);});
+ if(req.method==='POST'&&url==='/v1/vehicle/ecu')return ecuRequest(b,function(r){json(res,r.status,r.body);});
  // Installed OAP apps: overview with error counts, logs and error records per app.
  if(url==='/v1/apps'||url==='/v1/apps/logs'){
   try{
@@ -287,4 +321,4 @@ function app(req,res){(async function(){var c=cfg(),raw=(req.headers.authorizati
 if(require.main===module){if(process.argv[2]==='init'){init(false);process.exit(0);}if(!fs.existsSync(CONFIG))init(true);cfg();if(!Number.isInteger(PORT)||PORT<1024||PORT>65535)throw Error('Invalid port');http.createServer(app).listen(PORT,'127.0.0.1',function(){console.log('BMW MGU companion agent listening on local loopback port '+PORT);});
  link=motorscopeLink.create({dataDir:DATA,vehicleData:function(){return vehicleData();},requestHistory:requestServiceHistory,log:function(m){console.log(m);}});
  try{link.start();}catch(e){console.log('motorscope link: '+e.message);}setInterval(localRequests,3000);localRequests();}
-module.exports={requestServiceHistory:requestServiceHistory,vehicleData:vehicleData,readFaultMemory:readFaultMemory,diag:diag,pathAllowed:pathAllowed,app:app,beginPair:beginPair,claimPair:claimPair,pairingInfo:pairingInfo,connectTailscale:connectTailscale,autoPiOrigin:autoPiOrigin,tsNetworkStatus:tsNetworkStatus,safeTailscaleLoginUrl:safeTailscaleLoginUrl};
+module.exports={requestServiceHistory:requestServiceHistory,vehicleData:vehicleData,readFaultMemory:readFaultMemory,ecuRequest:ecuRequest,diag:diag,pathAllowed:pathAllowed,app:app,beginPair:beginPair,claimPair:claimPair,pairingInfo:pairingInfo,connectTailscale:connectTailscale,autoPiOrigin:autoPiOrigin,tsNetworkStatus:tsNetworkStatus,safeTailscaleLoginUrl:safeTailscaleLoginUrl};

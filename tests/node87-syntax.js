@@ -8,6 +8,7 @@ const root = path.resolve(__dirname, '..');
 const FILES = [
     'apps/vehicle_data/telemetry.js',
     'apps/vehicle_data/telemetry_catalog.js',
+    'apps/vehicle_data/ecu_request.js',
     'native/mgu-ai-agent/agent.js',
     'native/mgu-ai-agent/telemetry-outbox.js',
     'native/mgu-ai-agent/shell.js',
