@@ -1,7 +1,7 @@
 {
   "id": "mgu_chatgpt_bridge",
   "title": "MGU Analysis Bridge / BMW AI",
-  "description": "BMW AI: Tailscale pairing and QR launch of a login-protected mobile MGU terminal",
+  "description": "Connects BMW iDrive 7 to your private BMW AI Raspberry Pi. Set up Tailscale, pair by QR code, check connection status, run a system check, open the login-protected phone terminal, and pair MotorScope over the car hotspot for read-only service history.",
   "version": "0.2.3",
   "vendor": "Private MGU ID7 project",
   "loggingId": "OGPT",
