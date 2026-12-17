@@ -86,7 +86,7 @@ jobs:
           node pi-source/tests/test-telemetry-db.js
           node tests/telemetry-pipeline.js
           python3 - <<'PY'
-          import base64,hashlib,json,os,pathlib,re,subprocess,tempfile,zipfile
+          import hashlib,json,os,pathlib,re,subprocess,tempfile,zipfile
           root=pathlib.Path('pi-source')
           version=(root/'VERSION').read_text().strip()
           assert re.fullmatch(r'\d+\.\d+\.\d+',version),'Invalid release version'
@@ -108,11 +108,20 @@ jobs:
               local_source=local_source.replace("require('./telemetry-catalog.json')",(root/'telemetry-catalog.json').read_text().strip(),1)
             bundled="const "+variable+"=(()=>{\nconst module={exports:{}};\n"+local_source+"\nreturn module.exports;\n})();"
             server=server.replace(source_import,bundled,1)
-          marker="const packed=()=>require('node:fs').readFileSync(require('node:path').join(__dirname,'dtc.json.xz'));"
+          # The DTC catalog is too large for the Pi updater's 2 MiB file limit. Publish it next to the
+          # update under its hash and pin that hash in the signed server.js; the Pi fetches it itself.
+          catalog=(root/'dtc.json.xz').read_bytes();catalog_sha=hashlib.sha256(catalog).hexdigest()
+          catalog_name='BMW_AI_DTC_Catalog_'+catalog_sha[:16]+'.json.xz'
+          marker="const PINNED=null;"
           assert server.count(marker)==1
-          encoded=base64.b64encode((root/'dtc.json.xz').read_bytes()).decode()
-          server=server.replace(marker,"const packed=()=>Buffer.from('"+encoded+"','base64');",1)
+          server=server.replace(marker,"const PINNED="+json.dumps({'file':catalog_name,'sha256':catalog_sha})+";",1)
+          pathlib.Path('pi-updates').mkdir(exist_ok=True)
+          (pathlib.Path('pi-updates')/catalog_name).write_bytes(catalog)
           contents['server.js']=server.encode()
+          # Limits of the installed root updater (bmw-ai-updater.py): it rejects anything larger.
+          for name,raw in contents.items():
+            assert len(raw)<=2*1024*1024, name+' exceeds the updater limit of 2 MiB per file'
+          assert sum(len(raw) for raw in contents.values())<=3*1024*1024-4096, 'Package exceeds the updater limit of 3 MiB unpacked'
           manifest={'schema':1,'package':'bmw-ai-pi','version':version,
             'files':[{'path':n,'sha256':hashlib.sha256(c).hexdigest()} for n,c in contents.items()]}
           mb=(json.dumps(manifest,sort_keys=True,separators=(',',':'))+'\n').encode()
@@ -135,6 +144,7 @@ jobs:
             with zipfile.ZipFile(out,'w',zipfile.ZIP_DEFLATED,compresslevel=8) as z:
               z.writestr('manifest.json',mb);z.writestr('manifest.sig',(d/'manifest.sig').read_bytes())
               for name,raw in contents.items():z.writestr(name,raw)
+          assert out.stat().st_size<=3*1024*1024, 'Update ZIP exceeds the updater limit of 3 MiB'
           channel={'schema':1,'version':version,'file':filename,'sha256':hashlib.sha256(out.read_bytes()).hexdigest()}
           (outdir/'stable.json').write_text(json.dumps(channel,sort_keys=True,indent=2)+'\n')
           print('Signed release',filename,channel['sha256'])

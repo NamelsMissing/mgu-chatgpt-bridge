@@ -16,7 +16,7 @@ const serviceReference=require('./service-reference');
 const telemetry=require('./telemetry');
 const ecuCatalog=require('./ecu-catalog');
 const {URL}=require('node:url');
-const SERVER_VERSION='0.16.0'; // Also embedded in server-rendered HTML for safe browser refresh.
+const SERVER_VERSION='0.16.1'; // Also embedded in server-rendered HTML for safe browser refresh.
 const loadEnv=(file)=>{if(!fs.existsSync(file))return;for(const line of fs.readFileSync(file,'utf8').split(/\r?\n/)){const m=/^([A-Z_]+)=(.*)$/.exec(line.trim());if(m&&!process.env[m[1]])process.env[m[1]]=m[2];}};
 loadEnv(path.join(__dirname,'.env'));
 const PORT=Number(process.env.PORT||8790), HOST=process.env.HOST||'127.0.0.1';
@@ -2645,6 +2645,9 @@ if(require.main===module){localFaultTexts();http.createServer(route).listen(PORT
  setTimeout(()=>{pollOnce().finally(schedulePoll);},20000).unref();
  // Automatische Updates: erste Prüfung 2 min nach dem Start, dann alle 30 min.
  scheduleAutoUpdate(2*60000);
+ // DTC-Katalog liegt im signierten Update-Kanal (Paketdateien max. 2 MiB); bis er geprüft vorliegt, alle 30 min erneut.
+ const fetchDtcCatalog=()=>dtcCatalog.ensure(DATA,GITHUB_UPDATE_BASE).then(s=>{if(s!=='ready'&&s!=='bundled')setTimeout(fetchDtcCatalog,AUTO_UPDATE_EVERY).unref();});
+ setTimeout(fetchDtcCatalog,5000).unref();
  // Gefundene Logs, die beim letzten Versuch nicht geholt werden konnten (MGU offline), erneut anstoßen.
  setInterval(()=>{for(const r of Object.values(st.logLibrary.found))if(st.logLibrary.auto===true&&r.status==='failed'&&/MGU|fetch|timeout|aborted/i.test(r.error||''))r.status='queued';pumpLogQueue();},10*60000).unref();}
 module.exports={autoUpdateOnce,nextBmwService,faultDetails,route,pollOnce,noteFaultMemory,faultsView,runJob,jobFor,exportChatDocument,setDiagMode,diagView};

@@ -1,8 +1,45 @@
 'use strict';
 // Each code maps to groups [informationOnly, bilingualTitleId, ECU references].
 // Resolve the identity before picking a language. Never pick the first conflict.
-const packed=()=>require('node:fs').readFileSync(require('node:path').join(__dirname,'dtc.json.xz'));
-let cache;
+const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
+// The Pi updater refuses package files above 2 MiB, so release builds do not embed the
+// catalog. They pin its SHA-256 here; the Pi fetches that exact file once from the signed
+// update channel and checks it before every load.
+const PINNED=null;
+const CACHE_NAME='dtc-catalog.json.xz',DOWNLOAD_MAX=8*1024*1024;
+const sha=b=>crypto.createHash('sha256').update(b).digest('hex');
+let file=path.join(__dirname,'dtc.json.xz'),cache,fetching=null;
+function packed(){
+  const data=fs.readFileSync(file);
+  if(PINNED&&sha(data)!==PINNED.sha256)throw Error('DTC-Katalog Prüfsumme ungültig');
+  return data;
+}
+function state(){
+  if(cache)return 'ready';
+  if(!PINNED)return 'bundled';
+  return fetching?'downloading':'missing';
+}
+// Use a verified cached copy, else download it. Never throws; resolves to state().
+async function ensure(dir,base){
+  if(!PINNED)return state();
+  const target=path.join(dir,CACHE_NAME);
+  try{if(sha(fs.readFileSync(target))===PINNED.sha256){file=target;return 'ready';}}catch(e){}
+  if(fetching)return fetching;
+  fetching=(async()=>{
+    try{
+      const r=await fetch(base+PINNED.file,{redirect:'error',signal:AbortSignal.timeout(120000)});
+      if(!r.ok)throw Error('HTTP '+r.status);
+      const data=Buffer.from(await r.arrayBuffer());
+      if(data.length>DOWNLOAD_MAX||sha(data)!==PINNED.sha256)throw Error('Prüfsumme oder Größe ungültig');
+      const temp=target+'.'+process.pid+'.tmp';
+      fs.writeFileSync(temp,data,{mode:0o600});fs.renameSync(temp,target);
+      file=target;cache=undefined;
+      return 'ready';
+    }catch(e){return 'missing';}
+    finally{fetching=null;}
+  })();
+  return fetching;
+}
 function load(){
   if(cache)return cache;
   const raw=require('node:child_process').execFileSync('python3',['-I','-c',
@@ -42,4 +79,4 @@ function lookup(rows,language='de'){
   const catalog=load();
   return {state:'ready',meta:catalog.meta,results:rows.map(d=>resolve(catalog,d,language))};
 }
-module.exports={lookup,resolve};
+module.exports={lookup,resolve,ensure,state};
