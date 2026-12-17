@@ -52,13 +52,20 @@ function load(){
 function resolve({variants,titles,codes},d,language){
   const unknown={quality:'unknown_code'},conflict={quality:'ambiguous'};
   if(!Object.hasOwn(codes,d.code))return unknown;
-  const id=d.referenceIdentity||{};
+  const candidates=Array.isArray(d.candidates)?new Set(d.candidates):null;
+  let id=d.referenceIdentity||{};
+  // An assumed identity (e.g. from a model's SVT) yields to the codes the ECU actually reported.
+  if(id.assumed&&candidates&&!candidates.has(String(id.variant).toUpperCase()))id={};
   const names=[id.variant,id.sgbd].filter(Boolean).map(s=>String(s).toUpperCase());
   const family=String(id.family||'').toUpperCase();
   const address=Number.isInteger(d.ecu);
-  const local=variants.filter(([r,f,a])=>(!address||a===d.ecu)&&(!family||family===f));
-  let refs=new Set(local.map(v=>v[0]));
+  let local=variants.filter(([r,f,a])=>(!address||a===d.ecu)&&(!family||family===f));
   let quality=family?'family_consensus':address?'address_consensus':'global_consensus';
+  if(candidates&&!names.length&&address&&local.some(v=>candidates.has(v[0]))){
+    local=local.filter(v=>candidates.has(v[0]));
+    quality='code_set_consensus';
+  }
+  let refs=new Set(local.map(v=>v[0]));
   if(names.length){
     const hits=[...new Set(names.filter(n=>refs.has(n)))];
     if(hits.length!==1||names.some(n=>n!==hits[0]&&variants.some(v=>v[0]===n)))return conflict;
@@ -75,8 +82,31 @@ function resolve({variants,titles,codes},d,language){
   return title?{quality,title,language,variant:quality==='exact_variant'?[...refs][0]:null,
     source:info?'BMW PLIST · infoErrors':'BMW PLIST · errors'}:unknown;
 }
-function lookup(rows,language='de'){
-  const catalog=load();
-  return {state:'ready',meta:catalog.meta,results:rows.map(d=>resolve(catalog,d,language))};
+// Every code an ECU reported must be defined by its variant. Narrow each address to the
+// variants that define all of them; with no such variant, leave the address unrestricted.
+function codeSets(catalog){
+  if(catalog.codeSets)return catalog.codeSets;
+  const sets=new Map();
+  for(const [code,groups] of Object.entries(catalog.codes))for(const g of groups)for(const r of g[2]){
+    if(!sets.has(r))sets.set(r,new Set());sets.get(r).add(code);
+  }
+  return catalog.codeSets=sets;
 }
-module.exports={lookup,resolve,ensure,state};
+function candidatesByEcu(catalog,rows){
+  const reported=new Map();
+  for(const d of rows)if(Number.isInteger(d.ecu)&&Object.hasOwn(catalog.codes,d.code)){
+    if(!reported.has(d.ecu))reported.set(d.ecu,new Set());reported.get(d.ecu).add(d.code);
+  }
+  const sets=codeSets(catalog),out=new Map();
+  for(const [ecu,codes] of reported){
+    const local=[...new Set(catalog.variants.filter(v=>v[2]===ecu).map(v=>v[0]))];
+    const fit=local.filter(r=>[...codes].every(c=>sets.get(r)?.has(c)));
+    if(fit.length&&fit.length<local.length)out.set(ecu,fit);
+  }
+  return out;
+}
+function lookup(rows,language='de'){
+  const catalog=load(),evidence=candidatesByEcu(catalog,rows);
+  return {state:'ready',meta:catalog.meta,results:rows.map(d=>resolve(catalog,evidence.has(d.ecu)?{...d,candidates:evidence.get(d.ecu)}:d,language))};
+}
+module.exports={lookup,resolve,ensure,state,candidatesByEcu};

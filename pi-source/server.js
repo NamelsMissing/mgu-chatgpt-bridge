@@ -16,7 +16,7 @@ const serviceReference=require('./service-reference');
 const telemetry=require('./telemetry');
 const ecuCatalog=require('./ecu-catalog');
 const {URL}=require('node:url');
-const SERVER_VERSION='0.16.2'; // Also embedded in server-rendered HTML for safe browser refresh.
+const SERVER_VERSION='0.16.3'; // Also embedded in server-rendered HTML for safe browser refresh.
 const loadEnv=(file)=>{if(!fs.existsSync(file))return;for(const line of fs.readFileSync(file,'utf8').split(/\r?\n/)){const m=/^([A-Z_]+)=(.*)$/.exec(line.trim());if(m&&!process.env[m[1]])process.env[m[1]]=m[2];}};
 loadEnv(path.join(__dirname,'.env'));
 const PORT=Number(process.env.PORT||8790), HOST=process.env.HOST||'127.0.0.1';
@@ -1152,10 +1152,11 @@ function localFaultTexts(){
 // Basisvariante je Adresse laut SVT des G21; Adressen mit mehreren Varianten bleiben offen.
 const G21_SVT_VARIANT=(()=>{const by={};for(const [variant,address] of Object.entries(ecuCatalog.PRG_ADDRESS))(by[address]=by[address]||[]).push(variant);
   return Object.fromEntries(Object.entries(by).filter(([,v])=>v.length===1).map(([a,v])=>[a,v[0]]));})();
-// Ohne lokal hinterlegte Identität die SVT-Variante nutzen, aber nur beim G21 (Wartungsprofil).
+// Ohne lokal hinterlegte Identität die SVT-Variante annehmen, nur beim G21 (Wartungsprofil); widersprechen
+// die gemeldeten Codes, verwirft der Katalog die Annahme.
 function withSvtIdentity(rows){
   if(!usesG21Plan(st.vehicle?.maintenance?.profile))return rows;
-  return rows.map(d=>d.referenceIdentity||!G21_SVT_VARIANT[d.ecu]?d:{...d,referenceIdentity:{variant:G21_SVT_VARIANT[d.ecu]}});
+  return rows.map(d=>d.referenceIdentity||!G21_SVT_VARIANT[d.ecu]?d:{...d,referenceIdentity:{variant:G21_SVT_VARIANT[d.ecu],assumed:true}});
 }
 function referenceLookup(rows,language){
   try{return dtcCatalog.lookup(withSvtIdentity(rows),language);}

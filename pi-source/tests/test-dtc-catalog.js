@@ -17,7 +17,32 @@ assert.equal(find(2).title,'one');
 assert.equal(find(3).quality,'unknown_code');
 assert.deepEqual(find(1,{variant:'A',sgbd:'B'}),{quality:'ambiguous'});
 assert.equal(find(1,{family:'G'}).quality,'unknown_code');
-console.log('DTC language, address, conflict and precedence tests passed');
+// Code-set inference: a variant must define every code its address reported.
+{
+ const {candidatesByEcu}=require('../dtc-catalog');
+ const cat={variants:[['A','F',1],['B','F',1],['C','F',1]],titles:[[['a'],['a']],[['b'],['b']],[['y'],['y']],[['z'],['z']]],
+  codes:{X00000:[[0,0,['A']],[0,1,['B','C']]],Y00000:[[0,2,['A','C']]],Z00000:[[0,3,['B']]],Q00000:[[0,2,['C']]]}};
+ const run=rows=>{const ev=candidatesByEcu(cat,rows);return rows.map(d=>resolve(cat,ev.has(d.ecu)?{...d,candidates:ev.get(d.ecu)}:d,'de'));};
+ assert.equal(resolve(cat,{code:'X00000',ecu:1},'de').quality,'ambiguous','one code alone stays ambiguous');
+ let r=run([{code:'X00000',ecu:1},{code:'Y00000',ecu:1}]);
+ assert.equal(r[0].quality,'ambiguous','A and C both define X and Y with different X texts');
+ r=run([{code:'X00000',ecu:1},{code:'Y00000',ecu:1},{code:'Q00000',ecu:1}]);
+ assert.deepEqual([r[0].title,r[0].quality],['b','code_set_consensus'],'only C defines X, Y and Q');
+ r=run([{code:'Y00000',ecu:1},{code:'Z00000',ecu:1},{code:'X00000',ecu:1}]);
+ assert.equal(r[2].quality,'ambiguous','no variant defines all codes: no restriction');
+ r=run([{code:'X00000',ecu:1},{code:'ABCDEF',ecu:1}]);
+ assert.equal(r[0].quality,'ambiguous','codes unknown to the catalog are no evidence');
+ // An assumed SVT variant is used when consistent and dropped when the codes contradict it.
+ const assumed=v=>({variant:v,assumed:true});
+ r=run([{code:'X00000',ecu:1,referenceIdentity:assumed('A')},{code:'Y00000',ecu:1,referenceIdentity:assumed('A')}]);
+ assert.deepEqual([r[0].title,r[0].quality],['a','exact_variant']);
+ r=run([{code:'X00000',ecu:1,referenceIdentity:assumed('A')},{code:'Q00000',ecu:1,referenceIdentity:assumed('A')}]);
+ assert.deepEqual([r[0].title,r[0].quality],['b','code_set_consensus'],'A does not define Q, so the assumption is dropped');
+ // A verified identity (local mapping) is never overridden.
+ r=run([{code:'X00000',ecu:1,referenceIdentity:{variant:'A'}},{code:'Q00000',ecu:1,referenceIdentity:{variant:'A'}}]);
+ assert.equal(r[0].title,'a');
+}
+console.log('DTC language, address, conflict, precedence and code-set tests passed');
 
 // Release mode: the catalog is pinned by hash and fetched from the update channel.
 (async()=>{

@@ -356,6 +356,7 @@ const english={
   "Code für diese ECU-Identität nicht im Katalog": "Code not listed for this ECU",
   "Steuergerätespezifisch zugeordnet": "Exact ECU match",
   "Übereinstimmung in der ECU-Familie": "ECU family consensus",
+  "Über die gemeldeten Fehlercodes zugeordnet": "Matched by the reported fault codes",
   "Übereinstimmung an der Diagnoseadresse": "Diagnostic address consensus",
   "Allgemeiner Referenztext – ECU-Zuordnung nicht bestätigt": "General reference text – ECU not confirmed",
   "Kein Referenztext verfügbar": "No reference text available",
@@ -1063,7 +1064,7 @@ function dtcRow(d,extra){
  const fallback=Object.hasOwn(reason,d.textReason)?reason[d.textReason]:tr('Fehlerbeschreibung nicht verfügbar');
  info.appendChild(txt('strong',d.title&&d.title!=='Fehlerbeschreibung nicht verfügbar'?d.title:fallback));
  const quality={exact_variant:tr('Steuergerätespezifisch zugeordnet'),family_consensus:tr('Übereinstimmung in der ECU-Familie'),
-  address_consensus:tr('Übereinstimmung an der Diagnoseadresse'),global_consensus:tr('Allgemeiner Referenztext – ECU-Zuordnung nicht bestätigt'),
+  address_consensus:tr('Übereinstimmung an der Diagnoseadresse'),code_set_consensus:tr('Über die gemeldeten Fehlercodes zugeordnet'),global_consensus:tr('Allgemeiner Referenztext – ECU-Zuordnung nicht bestätigt'),
   unknown_code:tr('Kein Referenztext verfügbar')};
  if(!d.textReason&&quality[d.referenceQuality])info.appendChild(txt('span',quality[d.referenceQuality],'hint'));
 
