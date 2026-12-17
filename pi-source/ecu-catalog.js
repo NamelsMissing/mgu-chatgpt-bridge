@@ -7,6 +7,9 @@
 const PRG_ADDRESS={ACSM5:0x01,ICAM2:0x06,SCR03:0x0B,HKFM_G11:0x0D,D83BX7C0:0x12,GSZFBCE:0x18,DSC_G20:0x29,USS_G05:0x2C,
   EPS_G01:0x30,RAM01:0x37,VIP_G05:0x39,BDC_G05:0x40,FLM02_L:0x43,FLM02_R:0x44,PCU48:0x54,PCU48_2:0x54,SGE48V:0x55,
   FZD_G11:0x56,KAFAS04:0x5D,GWS_G05:0x5E,GWS_G05B:0x5E,GWS_G05K:0x5E,KOMBSP18:0x60,ATM02:0x61,ZBE7:0x67,IHKA_G05:0x78,ZGW_SP18:0x10};
+// Every other variant: its unique address from the EDIABAS identification table (T_GRTB).
+const VARIANT_ADDRESS=(()=>{const out={};for(const [address,indexes] of Object.entries(require('./sgbd-index.json').entries))
+  for(const variant of Object.values(indexes))out[variant]=parseInt(address,16);return out;})();
 const HEADER=['Datei','ARG','ID','RESULTNAME','INFO','EINHEIT','LABEL','L/H','DATENTYP','NAME','MUL','DIV','ADD','SG_ADR','SERVICE','ARG_TABELLE','RES_TABELLE','Funktionskategorie'];
 const MAX_ROWS=20000;
 
@@ -31,7 +34,8 @@ function parseCsv(text){
   return rows;
 }
 const dash=v=>v===undefined||v===null||v===''||v==='-'?null:v;
-const num=v=>{const n=Number(dash(v));return Number.isFinite(n)?n:null;};
+// '-' means no scaling: keep it null (Number(null) would be 0 and zero every value).
+const num=v=>{const d=dash(v);if(d===null)return null;const n=Number(d);return Number.isFinite(n)?n:null;};
 const baseOf=file=>String(file).replace(/\.(prg|grp)$/i,'').toUpperCase();
 
 /** CSV-Text -> normalisierte Funktionsliste. Wirft bei falschem Format. */
@@ -46,7 +50,7 @@ function convert(text){
     const id=/^0x[0-9a-fA-F]{1,4}$/.test(r[2])?parseInt(r[2],16):null;
     if(id===null)continue;
     const base=baseOf(r[0]);
-    out.push({file:base,ecu:PRG_ADDRESS[base]??null,name:r[1],id,result:dash(r[3]),info:dash(r[4]),unit:dash(r[5]),
+    out.push({file:base,ecu:PRG_ADDRESS[base]??VARIANT_ADDRESS[base]??null,name:r[1],id,result:dash(r[3]),info:dash(r[4]),unit:dash(r[5]),
       order:/^low$/i.test(r[7])?'low':'high',type:dash(r[8]),mul:num(r[10]),div:num(r[11]),add:num(r[12]),
       services:String(r[14]||'').split(';').map(s=>s.trim()).filter(Boolean),resTable:dash(r[16]),category:dash(r[17])});
   }

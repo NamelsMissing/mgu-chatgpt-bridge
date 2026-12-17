@@ -71,6 +71,7 @@ jobs:
           node pi-source/tests/test-dtc-catalog.js
           node tests/motorscope-import.mjs
           python3 tests/dtc-reference-test.py
+          python3 tests/ediabas-tools-test.py
           node --check pi-source/public/app.js
           node pi-source/tests/test-chat-export.js
           node pi-source/tests/test-auto-update-prefs.js
@@ -103,7 +104,7 @@ jobs:
             local_source=(root/(module+'.js')).read_text()
             if module == 'service-reference':
               local_source=local_source.replace("require('./service-reference-seed.json')",(root/'service-reference-seed.json').read_text().strip(),1)
-            if module == 'dtc-catalog':
+            if module in ('dtc-catalog','ecu-catalog'):
               assert local_source.count("require('./sgbd-index.json')")==1
               local_source=local_source.replace("require('./sgbd-index.json')",(root/'sgbd-index.json').read_text().strip(),1)
             if module == 'telemetry':
@@ -135,6 +136,7 @@ jobs:
               target.parent.mkdir(parents=True,exist_ok=True)
               target.write_bytes(raw)
             assert b"require('./telemetry" not in contents['server.js'], 'telemetry module must be bundled'
+            assert b"sgbd-index.json" not in contents['server.js'], 'SGBD index table must be bundled'
             subprocess.run(['node','-e',
               "if(typeof require('./server').route!=='function')process.exit(1)"],
               cwd=d,env={**os.environ,'LOGIN_PASSWORD':'release-smoke-test-local-only',

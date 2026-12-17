@@ -33,3 +33,12 @@ A review of the tracked Pi source, modules, web assets, tests and release config
 The reviewed source can be separated into a fresh public repository using an explicit file list and retaining the relevant GPL license and notices. A source split would need its own packaging and tests. The bundled service reference credits BMW catalog and PRG material and external projects. Its provenance and redistribution terms would need their own review before republishing that dataset. The current workflow uses a baseline update archive and existing Pi installations poll this repository's stable channel, so a future update-channel migration would need to account for both. The source and release channel currently live together here.
 
 The review covered tracked source files on the current branch. It did not inspect a live Pi, private credentials, old Git history or the contents of historical update archives.
+
+## ECU function catalog
+
+The ECU interface (read values with UDS 0x22, propose 0x2E/0x2F/0x31 commands) decodes and searches values with the
+owner's `03_Diagnosefunktionen.csv`. Create it from your own BMW SGBD files with
+`python3 -I tools/extract_diag_functions.py 03_Diagnosefunktionen.csv /path/to/Ecu` and import it in the dashboard
+under Diagnose → Steuergeräte. The tool reads the table `SG_FUNKTIONEN` of every `*.prg`; the diagnostic address of each
+SGBD comes from `pi-source/sgbd-index.json`. SGBD files and the CSV stay with the owner; they are not part of this
+repository. `tools/extract_sgbd_index.py` regenerates `sgbd-index.json` from a newer EDIABAS `T_GRTB.PRG`.

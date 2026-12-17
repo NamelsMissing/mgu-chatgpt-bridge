@@ -160,7 +160,7 @@ const english={
   "Steuergeräte": "Control units",
   "PRG-Liste nicht geladen.": "PRG list not loaded.",
   "PRG-Liste importieren": "Import PRG list",
-  "03_Diagnosefunktionen.csv aus deiner PRG-Offline-Analyse. Bleibt auf dem Pi.": "03_Diagnosefunktionen.csv from your offline PRG analysis. Stays on the Pi.",
+  "03_Diagnosefunktionen.csv aus deinen eigenen SGBD-Dateien (*.prg), erzeugt mit tools/extract_diag_functions.py. Bleibt auf dem Pi.": "03_Diagnosefunktionen.csv from your own SGBD files (*.prg), created with tools/extract_diag_functions.py. Stays on the Pi.",
   "Importieren": "Import",
   "z. B. getriebeoel temperatur oder 0x6000": "e.g. transmission oil temperature or 0x6000",
   "Adresse": "Address",
