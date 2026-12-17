@@ -288,44 +288,28 @@ const iso=ms=>new Date(Date.now()+ms).toISOString();
   assert.equal((await api('GET','/vehicle')).data.live.cbs.find(c=>c.scope==='OELSERVICE').label,'Motoröl','legacy startup must preserve service data');
 
   fs.unlinkSync(catalogFile);
-  const catalog={sgbd:'TEST_DDE',faultTexts:{'480A12':'Importierter fiktiver Titel'}};
-  const identities={schema:1,ecu:{18:{sgbd:'TEST_DDE',family:'FIXTURE',verified:true}}};
-  const route='/faults/import-catalog';
-  const denied=await fetch(base+'/api/v1'+route,{method:'POST'});
-  assert.equal(denied.status,401);
-  const imported=await api('POST',route,{catalog,identities});
-  assert.equal(imported.status,201);
-  assert.deepEqual(imported.data,{count:1,ecuCount:1});
-  assert.equal(fs.statSync(catalogFile).mode&0o777,0o600);
-  assert.equal((await api('POST',route,{catalog,identities})).status,409);
-  assert.equal((await api('GET','/faults')).data.faultMemory.earlier.find(d=>d.code==='480A12').title,'Testtitel','historical scan keeps verified identity and original text');
-
-  // SQLite installation, failure rollback and offline re-resolution.
-  const py=require('node:child_process').execFileSync;
-  const importer=path.resolve(__dirname,'../dtc-reference.py'),fixture=path.join(temp,'refs.zip'),db=path.join(temp,'candidate.sqlite');
-  py('python3',['-c',`
-import plistlib,sys,zipfile
-with zipfile.ZipFile(sys.argv[1],'w') as z:
- z.writestr('ecu-variants.plist',plistlib.dumps([dict(UDS=True,addressIndex='40 X',descriptionFilename='FIXTURE',group='G_FIXTURE')]))
- z.writestr('dat/FIXTURE.plist',plistlib.dumps({'errors':{'0x801234':{'de':'Fiktiver SQLite-Titel'}}},fmt=plistlib.FMT_BINARY))
-`,fixture]);
-  py('python3',[importer,fixture,db]);
-  const upload=async(bytes,headers=owner)=>fetch(base+'/api/v1/faults/reference',{method:'POST',headers,body:bytes});
-  assert.equal((await upload(fs.readFileSync(db),{})).status,401);
-  assert.equal((await upload(fs.readFileSync(db))).status,201);
+  for(const endpoint of ['/faults/import-catalog','/faults/reference','/faults/reference/restore']){
+    assert.equal((await api('POST',endpoint,{})).status,404);
+  }
+  assert.equal(fs.existsSync(catalogFile),false);
   mguUp=false;
-  assert.equal((await upload(Buffer.from('corrupt'))).status,400);
   const refs=(await api('GET','/faults')).data;
+  assert.equal(refs.faultMemory.earlier.find(d=>d.code==='480A12').title,'Testtitel');
   assert.equal(refs.texts.reference.state,'ready');
   const exportedDtc=(await api('GET','/vehicle/diagnostics')).data.dtcCatalog;
-  assert.equal(exportedDtc.reference.state,'ready');
-  assert.ok(exportedDtc.reference.meta.counts.codes>0);
-  const code=refs.faultMemory.earlier.find(d=>d.code==='801234');
-  assert.equal(code.title,'Fiktiver SQLite-Titel');
-  assert.equal(code.referenceQuality,'address_consensus');
-  assert.equal((await upload(fs.readFileSync(db))).status,201);
-  assert.equal((await api('POST','/faults/reference/restore')).status,201);
+  assert.equal(exportedDtc.reference.meta.counts.codes,85524);
   mguUp=true;
+
+  // The same scan can be viewed in two languages without changing stored data.
+  const dtc={ecu:110,code:'026E00',status:9,label:'ACTIVE',active:true};
+  server.noteFaultMemory({requestId:'language',readAt:iso(5000),ecus:[{ecu:110,ok:true}],dtcs:[dtc,dtc]});
+  for(const [language,title] of [['en','Energy saving mode active'],['de','Energiesparmode aktiv']]){
+    const response=await fetch(base+'/api/v1/faults',{headers:{...owner,'x-ui-language':language}});
+    const rows=(await response.json()).faultMemory.latest.dtcs;
+    assert.equal(rows.length,1);
+    assert.equal(rows[0].title,title);
+    assert.equal(rows[0].referenceCandidates,undefined);
+  }
 
   // ----- Einstellungen -----
   let s=(await api('GET','/notify')).data;assert.equal(s.enabled,true);assert.ok(s.log.length>0);assert.equal(s.hasToken,false);

@@ -10,13 +10,13 @@ const path=require('node:path');
 const crypto=require('node:crypto');
 const siwc=require('./siwc');
 const ssh=require('./mgu-ssh');
-const dtcImport=require('./dtc-import');
+const dtcCatalog=require('./dtc-catalog');
 const githubDiagnostics=require('./github-diagnostics');
 const serviceReference=require('./service-reference');
 const telemetry=require('./telemetry');
 const ecuCatalog=require('./ecu-catalog');
 const {URL}=require('node:url');
-const SERVER_VERSION='0.15.0'; // Also embedded in server-rendered HTML for safe browser refresh.
+const SERVER_VERSION='0.16.0'; // Also embedded in server-rendered HTML for safe browser refresh.
 const loadEnv=(file)=>{if(!fs.existsSync(file))return;for(const line of fs.readFileSync(file,'utf8').split(/\r?\n/)){const m=/^([A-Z_]+)=(.*)$/.exec(line.trim());if(m&&!process.env[m[1]])process.env[m[1]]=m[2];}};
 loadEnv(path.join(__dirname,'.env'));
 const PORT=Number(process.env.PORT||8790), HOST=process.env.HOST||'127.0.0.1';
@@ -1149,55 +1149,15 @@ function localFaultTexts(){
   }
   return faultTextCatalog;
 }
-let referenceInstalling=false;
-const REFERENCE_DB=path.join(DATA,'dtc-reference.sqlite');
-const referenceProgram=()=>fs.readFileSync(path.join(__dirname,'dtc-reference.py'),'utf8');
-function referenceLookup(dtcs){
-  if(!fs.existsSync(REFERENCE_DB))return {state:'missing',results:[]};
-  try{
-    const requests=dtcs.map(d=>({code:d.code,address:d.ecu,identity:d.referenceIdentity||null}));
-    const output=require('node:child_process').execFileSync('python3',['-I','-c',referenceProgram(),'lookup',REFERENCE_DB],
-      {input:JSON.stringify(requests),encoding:'utf8',timeout:2400,maxBuffer:8*1024*1024,stdio:['pipe','pipe','pipe']});
-    return {state:'ready',...JSON.parse(output)};
-  }catch(e){return {state:'invalid_or_unavailable',results:[]};}
-}
-async function installReference(req,restore=false){
-  const {pipeline}=require('node:stream/promises'),{Transform}=require('node:stream');
-  const backup=REFERENCE_DB+'.backup',tmp=REFERENCE_DB+'.'+uid()+'.tmp';
-  try{
-    if(restore){
-      if(!fs.existsSync(backup))throw Error('Keine Sicherung vorhanden');
-      fs.copyFileSync(backup,tmp,fs.constants.COPYFILE_EXCL);
-    }else{
-      let size=0;
-      await pipeline(req,new Transform({transform(chunk,encoding,cb){
-        size+=chunk.length;
-        cb(size>192*1024*1024?Error('Datei zu groß'):null,chunk);
-      }}),fs.createWriteStream(tmp,{mode:0o600,flags:'wx'}));
-    }
-    fs.chmodSync(tmp,0o600);
-    const meta=await new Promise((resolve,reject)=>execFile('python3',['-I','-c',referenceProgram(),'validate',tmp],
-      {encoding:'utf8',timeout:60000,maxBuffer:256*1024},(error,stdout)=>{
-        if(error)reject(Error('SQLite-Prüfung fehlgeschlagen. Prüfe Dateiformat und Python 3.'));
-        else try{resolve(JSON.parse(stdout));}catch(e){reject(Error('Ungültiger Prüfbericht'));}
-      }));
-    if(fs.existsSync(REFERENCE_DB)&&!restore){
-      const saved=tmp+'.backup';
-      try{fs.linkSync(REFERENCE_DB,saved);fs.renameSync(saved,backup);}
-      finally{if(fs.existsSync(saved))fs.unlinkSync(saved);}
-    }
-    fs.renameSync(tmp,REFERENCE_DB);
-    audit('dtc_reference_installed',restore?'Sicherung geladen':'SQLite-Katalog validiert');
-    return meta;
-  }finally{if(fs.existsSync(tmp))fs.unlinkSync(tmp);}
+function referenceLookup(rows,language){
+  try{return dtcCatalog.lookup(rows,language);}
+  catch(error){return {state:'invalid_or_unavailable',results:[]};}
 }
 function referenceDetails(d,ref){
   if(!ref)return {};
-  if(ref.quality==='unknown_code')return {referenceQuality:ref.quality};
-  return {referenceQuality:ref.quality,referenceCandidates:ref.candidates||[],candidateCount:ref.candidateCount||0,
-    referenceVariant:ref.variant||null,referenceLanguage:ref.language||null,
-    title:ref.title||'Mehrere mögliche Fehlerbeschreibungen vorhanden',description:ref.description||null,
-    textSource:ref.source||null,textConfidence:ref.quality,textReason:ref.quality==='ambiguous'?'ambiguous':null};
+  return {referenceQuality:ref.quality,referenceVariant:ref.variant||null,referenceLanguage:ref.language||null,
+    title:ref.title||'Fehlerbeschreibung nicht verfügbar',description:null,textSource:ref.source||null,
+    textConfidence:ref.quality,textReason:ref.title?null:ref.quality};
 }
 function faultDetails(d,catalog){
   const identity=Object.prototype.hasOwnProperty.call(catalog.ecu,d.ecu)?catalog.ecu[d.ecu]:null;
@@ -1249,8 +1209,8 @@ function noteFaultMemory(fm){
     for(const d of read.dtcs){
       const identity=catalog.ecu[d.ecu];
       const row=identity&&catalog.values.get(JSON.stringify([d.ecu,identity.family,identity.sgbd,identity.variant||null,d.code]));
+      if(identity)d.referenceIdentity=identity;
       if(row){
-        d.referenceIdentity=identity;
         d.referenceText={title:str(row.title,200),description:str(row.description,700),textSource:str(row.source,200),
           textConfidence:'verified-local',textReason:null,sgbd:str(identity.sgbd,40)};
       }
@@ -1301,7 +1261,7 @@ function checkControlView(limit,includeHistory=false,includeMessages=true){
   return result;
 }
 let lastTextResolution='';
-function faultsView(includeReference=true,archiveKey=null){
+function faultsView(includeReference=true,archiveKey=null,language="de"){
   const current=vehicleFaults();
   const history=archiveKey?M.faultArchives?.[archiveKey]:current;
   if(!history)throw Object.assign(Error('Fahrzeugarchiv unbekannt'),{status:404});
@@ -1310,7 +1270,7 @@ function faultsView(includeReference=true,archiveKey=null){
   const name=x=>Object.assign({},x,{ecuName:ecuName(x.ecu)});
   const earlierRows=Object.values(history.known).filter(k=>!inLatest.has(k.ecu+':'+k.code)).sort((a,b)=>String(b.lastSeen).localeCompare(String(a.lastSeen))).slice(0,100);
   const rows=[...(latest?.dtcs||[]),...earlierRows];
-  const reference=referenceLookup(includeReference?rows:[]);
+  const reference=referenceLookup(includeReference?rows:[],language);
   const byRow=new Map(rows.map((row,i)=>[row,reference.results[i]]));
   const catalog=archiveKey?{state:'missing',values:new Map(),ecu:{},count:0}:scopedFaultCatalog();
   const resolution={};
@@ -1318,7 +1278,7 @@ function faultsView(includeReference=true,archiveKey=null){
     const compatible=!d.referenceIdentity||JSON.stringify(d.referenceIdentity)===JSON.stringify(catalog.ecu[d.ecu]);
     const legacy={...faultDetails(d,compatible?catalog:{...catalog,values:new Map(),ecu:{}}),...d.referenceText};
     const ref=byRow.get(d);
-    const detail={...legacy,...(legacy.textConfidence==='verified-local'?{}:referenceDetails(d,ref))};
+    const detail={...legacy,...(legacy.textConfidence==='verified-local'&&language!=='en'?{}:referenceDetails(d,ref))};
     const category=detail.referenceQuality||detail.textReason||detail.textConfidence;
     resolution[category]=(resolution[category]||0)+1;
     return Object.assign(name(d),detail);
@@ -2327,33 +2287,13 @@ function route(req,res){const url=new URL(req.url,'http://localhost');const p=ur
   if(req.method==='POST'&&p==='/api/v1/vehicle/maintenance'){configureMaintenance(await body(req,4096));return send(res,200,vehicleView());}
   // ----- Fehler: Check-Control und Fehlerspeicher -----
   if(req.method==='GET'&&p==='/api/v1/faults/reference')return send(res,200,faultsView().texts.reference);
-  if(req.method==='POST'&&['/api/v1/faults/reference','/api/v1/faults/reference/restore'].includes(p)){
-    if(referenceInstalling)return fail(res,409,'Eine Referenzinstallation läuft bereits.');
-    referenceInstalling=true;
-    try{return send(res,201,await installReference(req,p.endsWith('/restore')));}
-    finally{referenceInstalling=false;}
-  }
-  if(req.method==='POST'&&p==='/api/v1/faults/import-catalog'){
-    const input=await body(req,24*1024*1024);
-    const data=dtcImport.convert(input.catalog,input.identities);
-    const bytes=dtcImport.serialize(data);
-    const destination=path.join(DATA,'dtc-texts.json'),tmp=destination+'.'+uid()+'.tmp';
-    try{
-      fs.writeFileSync(tmp,bytes,{mode:0o600,flag:'wx'});
-      try{fs.linkSync(tmp,destination);}
-      catch(e){if(e.code==='EEXIST')return fail(res,409,'Ein Fehlertextkatalog ist bereits vorhanden. Für einen Austausch verwende die lokale Pi-Datei.');throw e;}
-    }finally{if(fs.existsSync(tmp))fs.unlinkSync(tmp);}
-    st.faultCatalogVehicle=faultVehicleKey();
-    faultTextCatalog.mtime=null;
-    const loaded=localFaultTexts();
-    return send(res,201,{count:loaded.count,ecuCount:Object.keys(loaded.ecu).length});
-  }
+
   if(req.method==='GET'&&p==='/api/v1/faults'){
     const archive=q.get('archive');
     if(archive&&!/^[a-f0-9]{64}$/.test(archive))return fail(res,400,'Ungültiges Fahrzeugarchiv');
-    return send(res,200,faultsView(true,archive));
+    return send(res,200,faultsView(true,archive,req.headers['x-ui-language']));
   }
-  if(req.method==='POST'&&p==='/api/v1/faults/read'){const fm=await readFaultMemoryNow();audit('fault_memory_read',fm&&fm.dtcs?fm.dtcs.length+' Codes':'');return send(res,200,faultsView());}
+  if(req.method==='POST'&&p==='/api/v1/faults/read'){const fm=await readFaultMemoryNow();audit('fault_memory_read',fm&&fm.dtcs?fm.dtcs.length+' Codes':'');return send(res,200,faultsView(true,null,req.headers["x-ui-language"]));}
   if(req.method==='POST'&&p==='/api/v1/monitor/poll'){await pollOnce();return send(res,200,{poll:M.poll});}
   // ----- Benachrichtigungen -----
   if(req.method==='GET'&&p==='/api/v1/notify')return send(res,200,notifyView());

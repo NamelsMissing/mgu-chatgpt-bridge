@@ -68,6 +68,7 @@ jobs:
           node --check pi-source/ecu-catalog.js
           node --check pi-source/github-diagnostics.js
           node pi-source/tests/test-github-diagnostics.js
+          node pi-source/tests/test-dtc-catalog.js
           node tests/motorscope-import.mjs
           python3 tests/dtc-reference-test.py
           node --check pi-source/public/app.js
@@ -85,7 +86,7 @@ jobs:
           node pi-source/tests/test-telemetry-db.js
           node tests/telemetry-pipeline.js
           python3 - <<'PY'
-          import hashlib,json,os,pathlib,re,subprocess,tempfile,zipfile
+          import base64,hashlib,json,os,pathlib,re,subprocess,tempfile,zipfile
           root=pathlib.Path('pi-source')
           version=(root/'VERSION').read_text().strip()
           assert re.fullmatch(r'\d+\.\d+\.\d+',version),'Invalid release version'
@@ -96,7 +97,7 @@ jobs:
             paths=[entry['path'] for entry in json.loads(baseline.read('manifest.json'))['files']]
           contents={x:(root/x).read_bytes() for x in paths}
           server=contents['server.js'].decode()
-          for variable, module in [('ssh','mgu-ssh'),('dtcImport','dtc-import'),('githubDiagnostics','github-diagnostics'),('serviceReference','service-reference'),('telemetry','telemetry'),('ecuCatalog','ecu-catalog')]:
+          for variable, module in [('ssh','mgu-ssh'),('dtcCatalog','dtc-catalog'),('githubDiagnostics','github-diagnostics'),('serviceReference','service-reference'),('telemetry','telemetry'),('ecuCatalog','ecu-catalog')]:
             source_import="const "+variable+"=require('./"+module+"');"
             assert server.count(source_import)==1, 'Could not locate module import: '+module
             local_source=(root/(module+'.js')).read_text()
@@ -107,9 +108,10 @@ jobs:
               local_source=local_source.replace("require('./telemetry-catalog.json')",(root/'telemetry-catalog.json').read_text().strip(),1)
             bundled="const "+variable+"=(()=>{\nconst module={exports:{}};\n"+local_source+"\nreturn module.exports;\n})();"
             server=server.replace(source_import,bundled,1)
-          program="const referenceProgram=()=>fs.readFileSync(path.join(__dirname,'dtc-reference.py'),'utf8');"
-          assert server.count(program)==1
-          server=server.replace(program,"const referenceProgram=()=>"+json.dumps((root/'dtc-reference.py').read_text())+";",1)
+          marker="const packed=()=>require('node:fs').readFileSync(require('node:path').join(__dirname,'dtc.json.xz'));"
+          assert server.count(marker)==1
+          encoded=base64.b64encode((root/'dtc.json.xz').read_bytes()).decode()
+          server=server.replace(marker,"const packed=()=>Buffer.from('"+encoded+"','base64');",1)
           contents['server.js']=server.encode()
           manifest={'schema':1,'package':'bmw-ai-pi','version':version,
             'files':[{'path':n,'sha256':hashlib.sha256(c).hexdigest()} for n,c in contents.items()]}

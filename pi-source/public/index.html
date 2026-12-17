@@ -694,28 +694,6 @@
   <details class="panel" id="faultTextPanel">
     <summary>Fehlertexte</summary>
     <p class="hint" id="faultTextCatalog"></p>
-    <h3>SQLite-Fehlertextdatenbank</h3>
-    <p id="referenceStatus" role="status"></p>
-    <button id="referenceCheck" class="secondary" type="button">Status aktualisieren</button>
-    <form id="referenceForm">
-      <label>Lokale SQLite-Referenz <input id="referenceFile" type="file" accept=".sqlite" required></label>
-      <button type="submit">Validieren und installieren</button>
-    </form>
-    <div class="toolbar">
-      <button id="referenceRestore" type="button" class="secondary">Letzte Sicherung wiederherstellen</button>
-      <button id="referenceReport" type="button" class="secondary">Importbericht herunterladen</button>
-    </div>
-    <h3>MotorScope-Katalog</h3>
-    <button id="faultEcuWorksheet" class="secondary" type="button">ECU-Zuordnungsvorlage herunterladen</button>
-    <details>
-      <summary>Private BMW-Fehlertexte aus MotorScope importieren</summary>
-      <form id="faultCatalogForm">
-        <label>MotorScope-Katalog <input id="faultCatalogFile" type="file" accept=".json,application/json" required></label>
-        <label>Bestätigte ECU-Zuordnung <input id="faultIdentityFile" type="file" accept=".json,application/json" required></label>
-        <button type="submit">Privaten Katalog auf dem Pi installieren</button>
-        <p id="faultImportResult" class="hint" role="status"></p>
-      </form>
-    </details>
   </details>
   <details class="panel" id="serviceReferencePanel">
     <summary>BMW-Servicecode-Referenz</summary>
