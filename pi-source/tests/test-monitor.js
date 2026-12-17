@@ -311,6 +311,20 @@ const iso=ms=>new Date(Date.now()+ms).toISOString();
     assert.equal(rows[0].referenceCandidates,undefined);
   }
 
+  // G21 (Wartungsprofil g21-diesel): ohne lokale Zuordnung entscheidet die SVT-Basisvariante.
+  server.noteFaultMemory({requestId:'svt',readAt:iso(6000),ecus:[{ecu:0x0D,ok:true},{ecu:0x10,ok:true},{ecu:0x02,ok:true}],
+    dtcs:[{ecu:0x0D,code:'801703',status:9,label:'ACTIVE',active:true},{ecu:0x10,code:'801C10',status:9,label:'ACTIVE',active:true},
+      {ecu:0x02,code:'C99400',status:9,label:'ACTIVE',active:true}]});
+  {
+    const rows=(await (await fetch(base+'/api/v1/faults',{headers:{...owner,'x-ui-language':'de'}})).json()).faultMemory.latest.dtcs;
+    const row=code=>rows.find(d=>d.code===code);
+    assert.equal(row('801703').title,'HKL: Unterspannung erkannt');
+    assert.equal(row('801703').referenceVariant,'HKFM_G11');
+    assert.equal(row('801C10').title,'Anforderung Zustand ParkenBN_niO Wecker');
+    assert.equal(row('801C10').referenceQuality,'exact_variant');
+    assert.equal(row('C99400').referenceQuality,'ambiguous','no SVT variant known for 0x02');
+  }
+
   // ----- Einstellungen -----
   let s=(await api('GET','/notify')).data;assert.equal(s.enabled,true);assert.ok(s.log.length>0);assert.equal(s.hasToken,false);
   assert.equal((await api('POST','/notify',{server:'http://ntfy.example'})).status,400,'https only');
