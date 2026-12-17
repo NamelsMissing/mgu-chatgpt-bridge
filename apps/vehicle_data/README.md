@@ -18,7 +18,7 @@ The app writes its snapshot to `bmw-vehicle-data.json` in the app data directory
 
 The Companion Agent passes Pi requests, such as a fault scan, through `bmw-vehicle-request.json`. Vehicle Data checks the request file every three seconds. The app replaces its data snapshot atomically and updates its heartbeat separately from measurement timestamps. The app reports fault codes and status. The Pi can resolve fault text using a locally imported reference.
 
-Routine polling uses read services. Vehicle Data 0.2.19 also participates in the separate ECU control flow introduced with Pi 0.15.0. That flow requires explicit approval and a stationary vehicle. MotorScope's service-history interface reads or refreshes the stored history.
+Routine polling uses read services. Since 0.2.20, after each fault memory read it also reads the SGBD index (UDS 0x22 0xF150) of every answering control unit, as EDIABAS does to identify a unit; the Pi uses it to pick the exact variant's fault texts. Vehicle Data 0.2.19 also participates in the separate ECU control flow introduced with Pi 0.15.0. That flow requires explicit approval and a stationary vehicle. MotorScope's service-history interface reads or refreshes the stored history.
 
 The signal catalog does not specify every unit. The project marks unconfirmed vehicle readings as `unverified` until the expected units and values can be checked against the cluster and iDrive on the target vehicle. See the [mileage and tyre validation report](../../docs/PRUEFBERICHT-KILOMETERSTAND-REIFEN-0.10.6.md) and [instrument-cluster mileage report](../../docs/PRUEFBERICHT-KOMBI-KILOMETERSTAND-0.10.10.md).
 

@@ -16,7 +16,7 @@ const serviceReference=require('./service-reference');
 const telemetry=require('./telemetry');
 const ecuCatalog=require('./ecu-catalog');
 const {URL}=require('node:url');
-const SERVER_VERSION='0.16.3'; // Also embedded in server-rendered HTML for safe browser refresh.
+const SERVER_VERSION='0.17.0'; // Also embedded in server-rendered HTML for safe browser refresh.
 const loadEnv=(file)=>{if(!fs.existsSync(file))return;for(const line of fs.readFileSync(file,'utf8').split(/\r?\n/)){const m=/^([A-Z_]+)=(.*)$/.exec(line.trim());if(m&&!process.env[m[1]])process.env[m[1]]=m[2];}};
 loadEnv(path.join(__dirname,'.env'));
 const PORT=Number(process.env.PORT||8790), HOST=process.env.HOST||'127.0.0.1';
@@ -1152,14 +1152,19 @@ function localFaultTexts(){
 // Basisvariante je Adresse laut SVT des G21; Adressen mit mehreren Varianten bleiben offen.
 const G21_SVT_VARIANT=(()=>{const by={};for(const [variant,address] of Object.entries(ecuCatalog.PRG_ADDRESS))(by[address]=by[address]||[]).push(variant);
   return Object.fromEntries(Object.entries(by).filter(([,v])=>v.length===1).map(([a,v])=>[a,v[0]]));})();
-// Ohne lokal hinterlegte Identität die SVT-Variante annehmen, nur beim G21 (Wartungsprofil); widersprechen
-// die gemeldeten Codes, verwirft der Katalog die Annahme.
-function withSvtIdentity(rows){
-  if(!usesG21Plan(st.vehicle?.maintenance?.profile))return rows;
-  return rows.map(d=>d.referenceIdentity||!G21_SVT_VARIANT[d.ecu]?d:{...d,referenceIdentity:{variant:G21_SVT_VARIANT[d.ecu],assumed:true}});
+// Identität ohne lokale Zuordnung: zuerst die vom Steuergerät gelesene Variante (22 F150), sonst beim G21
+// (Wartungsprofil) die SVT-Variante als Annahme, die der Katalog verwirft, wenn die Codes widersprechen.
+function withIdentity(rows,identity={}){
+  const g21=usesG21Plan(st.vehicle?.maintenance?.profile);
+  return rows.map(d=>{
+    if(d.referenceIdentity)return d;
+    const read=identity[d.ecu]?.variant;
+    if(read)return {...d,referenceIdentity:{variant:read}};
+    return g21&&G21_SVT_VARIANT[d.ecu]?{...d,referenceIdentity:{variant:G21_SVT_VARIANT[d.ecu],assumed:true}}:d;
+  });
 }
-function referenceLookup(rows,language){
-  try{return dtcCatalog.lookup(withSvtIdentity(rows),language);}
+function referenceLookup(rows,language,identity){
+  try{return dtcCatalog.lookup(withIdentity(rows,identity),language);}
   catch(error){return {state:'invalid_or_unavailable',results:[]};}
 }
 function referenceDetails(d,ref){
@@ -1210,7 +1215,8 @@ function noteFaultMemory(fm){
   if(!fm||typeof fm!=='object'||!fm.readAt)return null;
   if(M.faults.reads.some(r=>r.readAt===fm.readAt&&r.requestId===(fm.requestId||null)))return null;
   const read={readAt:str(fm.readAt,40),requestId:str(fm.requestId,64),error:str(fm.error,200),
-    ecus:(Array.isArray(fm.ecus)?fm.ecus:[]).slice(0,120).map(e=>({ecu:int(e.ecu,255),ok:e.ok===true,nrc:str(e.nrc,8),count:int(e.count,999)})),
+    ecus:(Array.isArray(fm.ecus)?fm.ecus:[]).slice(0,120).map(e=>({ecu:int(e.ecu,255),ok:e.ok===true,nrc:str(e.nrc,8),count:int(e.count,999),
+      sgbdIndex:typeof e.sgbdIndex==='string'&&/^[0-9A-F]{6}$/.test(e.sgbdIndex)?e.sgbdIndex:null})),
     dtcs:(Array.isArray(fm.dtcs)?fm.dtcs:[]).slice(0,600).filter(d=>/^[0-9A-F]{6}$/.test(String(d&&d.code))).map(d=>({ecu:int(d.ecu,255),code:d.code,status:int(d.status,255),label:str(d.label,20),active:d.active===true}))};
   read.dtcs=[...new Map(read.dtcs.filter(d=>d.ecu!==null).map(d=>[d.ecu+':'+d.code,d])).values()];
   if(!read.error){
@@ -1227,6 +1233,11 @@ function noteFaultMemory(fm){
   }
   M.faults.reads.push(read);trim(M.faults.reads,30);
   if(read.error){save();return read;}
+  // SGBD-Index (22 F150) je Steuergerät: bestätigte Identität für die Fehlertexte dieses Fahrzeugs.
+  for(const e of read.ecus)if(e.ecu!==null&&e.sgbdIndex){
+    M.faults.identity=M.faults.identity||{};
+    M.faults.identity[e.ecu]={sgbdIndex:e.sgbdIndex,variant:dtcCatalog.variantFor(e.ecu,e.sgbdIndex),at:read.readAt};
+  }
   const fresh=[];
   const present=new Set(read.dtcs.map(d=>d.ecu+':'+d.code));
   const responding=new Set(read.ecus.filter(e=>e.ok).map(e=>e.ecu));
@@ -1279,7 +1290,7 @@ function faultsView(includeReference=true,archiveKey=null,language="de"){
   const name=x=>Object.assign({},x,{ecuName:ecuName(x.ecu)});
   const earlierRows=Object.values(history.known).filter(k=>!inLatest.has(k.ecu+':'+k.code)).sort((a,b)=>String(b.lastSeen).localeCompare(String(a.lastSeen))).slice(0,100);
   const rows=[...(latest?.dtcs||[]),...earlierRows];
-  const reference=referenceLookup(includeReference?rows:[],language);
+  const reference=referenceLookup(includeReference?rows:[],language,history.identity||{});
   const byRow=new Map(rows.map((row,i)=>[row,reference.results[i]]));
   const catalog=archiveKey?{state:'missing',values:new Map(),ecu:{},count:0}:scopedFaultCatalog();
   const resolution={};

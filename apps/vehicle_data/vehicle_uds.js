@@ -107,4 +107,38 @@ function readWheel(diag, wheel) {
     });
 }
 
-module.exports = { RDC, ODOMETERS, MILEAGE_HISTORY, MileageSources, readMileage, readWheel };
+// EDIABAS identifies a UDS control unit by its SGBD index, DID 0xF150 (3 bytes), and looks
+// "<address> <index>" up in T_GRTB (ZuordnungsTabelleUDS). The Pi does the lookup.
+const SGBD_INDEX_DID = [0xF1, 0x50];
+async function readSgbdIndex(diag, ecu) {
+    const accept = replyTo(0x22, SGBD_INDEX_DID);
+    let reply;
+    try {
+        reply = await diag.physical(ecu, 0x22, SGBD_INDEX_DID, 2200, accept, { maxRetries: 0, callTimeoutMs: 3200, hardTimeoutMs: 8000 });
+    } catch (e) { return { reason: 'transport_or_queue' }; }
+    if (!reply) return { reason: 'no_reply' };
+    if (!accept(reply)) return { reason: 'unexpected_reply' };
+    if (reply[0] === 0x7F) return { reason: 'nrc_' + hexDid(reply[2]).padStart(2, '0') };
+    if (reply.length < 6) return { reason: 'unexpected_reply_length' };
+    return { index: reply.slice(3, 6).map((b) => hexDid(b).padStart(2, '0')).join(''), length: reply.length - 3 };
+}
+/** SGBD index per address; an identified unit is read again after 12 h, a silent one after 1 h. */
+class SgbdIndexCache {
+    constructor(now) { this.now = now || Date.now; this.byEcu = new Map(); }
+    async identify(diag, ecus, budgetMs) {
+        const start = this.now(), out = {};
+        for (const ecu of ecus) {
+            const known = this.byEcu.get(ecu), age = known ? this.now() - known.at : Infinity;
+            const fresh = known && (known.index ? age < 12 * 3600000 : age < 3600000);
+            if (!fresh && this.now() - start < (budgetMs || 60000)) {
+                const r = await readSgbdIndex(diag, ecu);
+                this.byEcu.set(ecu, { index: r.index || null, reason: r.reason || null, at: this.now() });
+            }
+            const entry = this.byEcu.get(ecu);
+            if (entry && entry.index) out[ecu] = entry.index;
+        }
+        return out;
+    }
+}
+
+module.exports = { RDC, ODOMETERS, MILEAGE_HISTORY, MileageSources, readMileage, readWheel, readSgbdIndex, SgbdIndexCache };

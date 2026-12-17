@@ -201,6 +201,30 @@ const ReadOnlyDiag = new Function('Diag', roSrc + '; return ReadOnlyDiag;')(Diag
     assert.deepStrictEqual(await U.readWheel({physical:async()=>[0x62,0xDC,0x98,0,0]},U.RDC[0]),{reason:'unexpected_reply_length'});
     assert.deepStrictEqual(await U.readWheel({physical:async()=>null},U.RDC[0]),{reason:'no_reply'});
 
+    // SGBD index (22 F150): three bytes as hex; NRC, silence and short replies give a reason.
+    const f150=reply=>U.readSgbdIndex({physical:async(ecu,sid,data)=>{assert.deepStrictEqual([sid,...data],[0x22,0xF1,0x50]);return reply;}},0x10);
+    assert.deepStrictEqual(await f150([0x62,0xF1,0x50,0x0F,0x25,0xF0]),{index:'0F25F0',length:3});
+    assert.deepStrictEqual(await f150([0x62,0xF1,0x50,0x0F,0x25,0xF0,0x01]),{index:'0F25F0',length:4});
+    assert.deepStrictEqual(await f150([0x7F,0x22,0x31]),{reason:'nrc_31'});
+    assert.deepStrictEqual(await f150([0x62,0xF1,0x50,0x0F]),{reason:'unexpected_reply_length'});
+    assert.deepStrictEqual(await f150(null),{reason:'no_reply'});
+    assert.deepStrictEqual(await f150([0x62,0xD1,0x22,0,0,0]),{reason:'unexpected_reply'});
+    {
+        let clock=0;const asked=[];
+        const cache=new U.SgbdIndexCache(()=>clock);
+        const diag={physical:async(ecu)=>{asked.push(ecu);return ecu===0x10?[0x62,0xF1,0x50,0x0F,0x25,0xF0]:[0x7F,0x22,0x31];}};
+        assert.deepStrictEqual(await cache.identify(diag,[0x10,0x63]),{16:'0F25F0'});
+        assert.deepStrictEqual(await cache.identify(diag,[0x10,0x63]),{16:'0F25F0'});
+        assert.deepStrictEqual(asked,[0x10,0x63],'cached units are not asked again');
+        clock=3600001;await cache.identify(diag,[0x10,0x63]);
+        assert.deepStrictEqual(asked,[0x10,0x63,0x63],'a silent unit is retried after 1 h, an identified one is kept');
+        clock=12*3600001;await cache.identify(diag,[0x10]);
+        assert.deepStrictEqual(asked.slice(-1),[0x10],'an identified unit is read again after 12 h');
+        const slow=new U.SgbdIndexCache(()=>clock);let calls=0;
+        await slow.identify({physical:async()=>{calls++;clock+=40000;return null;}},[1,2,3,4],60000);
+        assert.strictEqual(calls,2,'the time budget stops further reads');
+    }
+
     // Inject only the native binding and interface configuration; run the real
     // watch lifecycle. This source exposes a getter without an event notifier.
     const vm=require('node:vm'), signalSource=fs.readFileSync(path.join(root,'kit/runtime/signals.js'),'utf8');

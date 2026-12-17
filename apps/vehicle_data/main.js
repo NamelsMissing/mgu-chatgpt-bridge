@@ -328,6 +328,7 @@ mgu.run({
         setInterval(() => readHistory('periodic'), HISTORY_EVERY_MS);
 
         // ----- Diagnostic reads: fault memory (0x19) and DPF values (0x22), one at a time -----
+        const sgbdIndexes=new VUDS.SgbdIndexCache();
         function withDiag(kind, key, fn) {
             return queue.run(kind,key,async ()=>{
                 if (!diag || diag.error) {
@@ -360,6 +361,17 @@ mgu.run({
                 const result=faults.setDtc(requestId,scan,DTC_PARAMS,null);
                 if (!result.ecus.some(ecu=>ecu.ok)) {
                     result.error = result.ecus.length ? 'Kein Steuergerät hat positiv geantwortet' : 'Keine ECU-Antwort innerhalb des Diagnosefensters';
+                }
+                if (!result.error) {
+                    // Identify each answering unit (SGBD index, 22 F150) so the Pi picks the variant's texts.
+                    try {
+                        notice = 'Identifying control units ...';
+                        let found = {};
+                        await withDiag('ident', requestId, async () => {
+                            found = await sgbdIndexes.identify(diag, result.ecus.map((e) => e.ecu), 25000); // agent waits 75 s in all
+                        });
+                        for (const e of result.ecus) if (found[e.ecu]) e.sgbdIndex = found[e.ecu];
+                    } catch (e) { log.info('ECU identification skipped: ' + ascii(String(e.message || e)).slice(0, 100)); }
                 }
                 sample('UDS.1902',null,result.error?null:result.dtcs.length);
                 if(!result.error) previousFaultScan=result;

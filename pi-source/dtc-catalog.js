@@ -8,6 +8,12 @@ const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypt
 const PINNED=null;
 const CACHE_NAME='dtc-catalog.json.xz',DOWNLOAD_MAX=8*1024*1024;
 const sha=b=>crypto.createHash('sha256').update(b).digest('hex');
+// Address + SGBD index (UDS 22 F150) -> ECU variant, as EDIABAS group files identify a unit.
+const SGBD_INDEX=require('./sgbd-index.json').entries;
+function variantFor(ecu,index){
+  if(!Number.isInteger(ecu)||ecu<0||ecu>255||typeof index!=='string'||!/^[0-9A-F]{6}$/.test(index))return null;
+  return SGBD_INDEX[ecu.toString(16).toUpperCase().padStart(2,'0')]?.[index]||null;
+}
 let file=path.join(__dirname,'dtc.json.xz'),cache,fetching=null;
 function packed(){
   const data=fs.readFileSync(file);
@@ -109,4 +115,4 @@ function lookup(rows,language='de'){
   const catalog=load(),evidence=candidatesByEcu(catalog,rows);
   return {state:'ready',meta:catalog.meta,results:rows.map(d=>resolve(catalog,evidence.has(d.ecu)?{...d,candidates:evidence.get(d.ecu)}:d,language))};
 }
-module.exports={lookup,resolve,ensure,state,candidatesByEcu};
+module.exports={lookup,resolve,ensure,state,candidatesByEcu,variantFor};

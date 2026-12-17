@@ -103,6 +103,9 @@ jobs:
             local_source=(root/(module+'.js')).read_text()
             if module == 'service-reference':
               local_source=local_source.replace("require('./service-reference-seed.json')",(root/'service-reference-seed.json').read_text().strip(),1)
+            if module == 'dtc-catalog':
+              assert local_source.count("require('./sgbd-index.json')")==1
+              local_source=local_source.replace("require('./sgbd-index.json')",(root/'sgbd-index.json').read_text().strip(),1)
             if module == 'telemetry':
               assert local_source.count("require('./telemetry-catalog.json')")==1
               local_source=local_source.replace("require('./telemetry-catalog.json')",(root/'telemetry-catalog.json').read_text().strip(),1)

@@ -1071,7 +1071,7 @@ function dtcRow(d,extra){
  if(d.description)info.appendChild(txt('p',d.description,'notes'));
  info.appendChild(txt('span',extra,'hint'));
  const detail=txt('details','','');
- detail.append(txt('summary',tr('Technische Details')),txt('p',[d.statusHex,(d.bits||[]).join(', '),d.sgbd,d.textSource].filter(Boolean).join(' · ')||tr('Keine Zusatzdaten'),'hint'));
+ detail.append(txt('summary',tr('Technische Details')),txt('p',[d.statusHex,(d.bits||[]).join(', '),d.sgbd||d.referenceVariant,d.textSource].filter(Boolean).join(' · ')||tr('Keine Zusatzdaten'),'hint'));
  info.appendChild(detail);row.appendChild(info);return row;
 }
 function renderCheckControl(act,cc,poll){

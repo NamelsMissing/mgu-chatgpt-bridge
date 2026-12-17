@@ -42,7 +42,23 @@ assert.equal(find(1,{family:'G'}).quality,'unknown_code');
  r=run([{code:'X00000',ecu:1,referenceIdentity:{variant:'A'}},{code:'Q00000',ecu:1,referenceIdentity:{variant:'A'}}]);
  assert.equal(r[0].title,'a');
 }
-console.log('DTC language, address, conflict, precedence and code-set tests passed');
+// SGBD index table (EDIABAS T_GRTB): every identified variant is in the DTC catalog.
+{
+ const {variantFor}=require('../dtc-catalog');
+ const table=require('../sgbd-index.json');
+ assert.equal(variantFor(0x10,'0F25F0'),'ZGW_SP18');
+ assert.equal(variantFor(0x0D,'0F21A0'),'HKFM_G11');
+ assert.equal(variantFor(0x10,'0f25f0'),null);
+ assert.equal(variantFor(0x0D,'0F25F0'),null,'the index is only valid at its address');
+ assert.equal(variantFor(256,'0F25F0'),null);
+ const {execFileSync}=require('node:child_process'),path=require('node:path');
+ const [variants]=JSON.parse(execFileSync('python3',['-I','-c','import sys,lzma;sys.stdout.buffer.write(lzma.decompress(open(sys.argv[1],"rb").read()))',path.join(__dirname,'..','dtc.json.xz')],{maxBuffer:64*1024*1024}));
+ const known=new Set(variants.map(v=>v[0]));
+ const all=Object.values(table.entries).flatMap(o=>Object.values(o));
+ assert.ok(all.length>700);
+ assert.ok([...known].every(v=>all.includes(v)),'every catalog variant can be identified');
+}
+console.log('DTC language, address, conflict, precedence, code-set and SGBD index tests passed');
 
 // Release mode: the catalog is pinned by hash and fetched from the update channel.
 (async()=>{
@@ -52,6 +68,7 @@ console.log('DTC language, address, conflict, precedence and code-set tests pass
  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'dtc-pinned-')),data=path.join(tmp,'data');fs.mkdirSync(data);
  const source=fs.readFileSync(path.join(__dirname,'..','dtc-catalog.js'),'utf8');
  assert.equal(source.split('const PINNED=null;').length,2);
+ fs.copyFileSync(path.join(__dirname,'..','sgbd-index.json'),path.join(tmp,'sgbd-index.json'));
  fs.writeFileSync(path.join(tmp,'dtc-catalog.js'),source.replace('const PINNED=null;','const PINNED='+JSON.stringify({file:name,sha256:digest})+';'));
  let body=Buffer.from('tampered'),hits=0;
  const server=http.createServer((req,res)=>{hits++;if(req.url==='/'+name){res.end(body);}else{res.statusCode=404;res.end();}});

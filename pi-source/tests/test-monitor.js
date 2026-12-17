@@ -325,6 +325,21 @@ const iso=ms=>new Date(Date.now()+ms).toISOString();
     assert.equal(row('C99400').referenceQuality,'ambiguous','no SVT variant known for 0x02');
   }
 
+  // Vom Steuergerät gelesener SGBD-Index (22 F150) ist bestätigt und schlägt die SVT-Annahme.
+  server.noteFaultMemory({requestId:'f150',readAt:iso(7000),
+    ecus:[{ecu:0x10,ok:true,sgbdIndex:'0F1310'},{ecu:0x02,ok:true,sgbdIndex:'0F2FF0'},{ecu:0x0D,ok:true,sgbdIndex:'FFFFFF'},{ecu:0x29,ok:true,sgbdIndex:'0f2510'}],
+    dtcs:[{ecu:0x0D,code:'801703',status:9,label:'ACTIVE',active:true},{ecu:0x10,code:'801C10',status:9,label:'ACTIVE',active:true},
+      {ecu:0x02,code:'C99400',status:9,label:'ACTIVE',active:true}]});
+  {
+    const data=(await (await fetch(base+'/api/v1/faults',{headers:{...owner,'x-ui-language':'de'}})).json()).faultMemory.latest;
+    const row=code=>data.dtcs.find(d=>d.code===code);
+    assert.deepEqual([row('801C10').title,row('801C10').referenceVariant],['Anforderung Reset Klemme 30F Wecker','ZGW_01']);
+    assert.deepEqual([row('C99400').title,row('C99400').referenceQuality],['Batt48: Timeout Fehler beim Empfang von CAN Botschaften (0x2B9)','exact_variant']);
+    assert.equal(row('801703').referenceVariant,'HKFM_G11','an index missing from the table falls back to the SVT assumption');
+    assert.equal(data.ecus.find(e=>e.ecu===0x10).sgbdIndex,'0F1310');
+    assert.equal(data.ecus.find(e=>e.ecu===0x29).sgbdIndex,null,'only upper-case 6-digit hex is accepted');
+  }
+
   // ----- Einstellungen -----
   let s=(await api('GET','/notify')).data;assert.equal(s.enabled,true);assert.ok(s.log.length>0);assert.equal(s.hasToken,false);
   assert.equal((await api('POST','/notify',{server:'http://ntfy.example'})).status,400,'https only');
