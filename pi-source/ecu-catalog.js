@@ -1,7 +1,8 @@
 'use strict';
-// Steuergeräte-Funktionen aus der eigenen PRG-Offline-Analyse (03_Diagnosefunktionen.csv).
-// Die Datei kommt vom Besitzer und bleibt auf dem Pi (nicht im Repository). Sie liefert zu einer
-// Kennung (DID) Name, Einheit, Datentyp und Umrechnung; das Fahrzeug liefert nur die Rohbytes.
+// Steuergeräte-Funktionen (SG_FUNKTIONEN der SGBDs): zu einer Kennung (DID) Name, Einheit, Datentyp
+// und Umrechnung; das Fahrzeug liefert nur die Rohbytes. Eingebaut für alle identifizierbaren Varianten
+// (tools/build_ecu_functions.py), optional ergänzt um eine eigene 03_Diagnosefunktionen.csv.
+const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 
 // PRG-Basisvariante -> Diagnoseadresse laut SVT des G21 (siehe ECU_NAMES im Server).
 const PRG_ADDRESS={ACSM5:0x01,ICAM2:0x06,SCR03:0x0B,HKFM_G11:0x0D,D83BX7C0:0x12,GSZFBCE:0x18,DSC_G20:0x29,USS_G05:0x2C,
@@ -33,6 +34,7 @@ function parseCsv(text){
   if(field!==''||row.length){row.push(field);rows.push(row);}
   return rows;
 }
+const splitServices=v=>[...new Set(String(v||'').split(/[;,]/).map(s=>s.trim().toUpperCase()).filter(s=>s&&s!=='-'))];
 const dash=v=>v===undefined||v===null||v===''||v==='-'?null:v;
 // '-' means no scaling: keep it null (Number(null) would be 0 and zero every value).
 const num=v=>{const d=dash(v);if(d===null)return null;const n=Number(d);return Number.isFinite(n)?n:null;};
@@ -52,7 +54,7 @@ function convert(text){
     const base=baseOf(r[0]);
     out.push({file:base,ecu:PRG_ADDRESS[base]??VARIANT_ADDRESS[base]??null,name:r[1],id,result:dash(r[3]),info:dash(r[4]),unit:dash(r[5]),
       order:/^low$/i.test(r[7])?'low':'high',type:dash(r[8]),mul:num(r[10]),div:num(r[11]),add:num(r[12]),
-      services:String(r[14]||'').split(';').map(s=>s.trim()).filter(Boolean),resTable:dash(r[16]),category:dash(r[17])});
+      services:splitServices(r[14]),resTable:dash(r[16]),category:dash(r[17])});
   }
   if(!out.length)throw Error('Keine Kennungen gefunden');
   return {importedAt:new Date().toISOString(),count:out.length,files:[...new Set(out.map(f=>f.file))].sort(),functions:out};
@@ -101,6 +103,70 @@ function lookup(cat,ecu,id){
   const hits=cat.functions.filter(f=>f.id===id&&(f.ecu===ecu||f.ecu===null));
   return hits.find(f=>f.ecu===ecu&&f.services.includes('22'))||hits.find(f=>f.ecu===ecu)||null;
 }
+// ----- Eingebaute Liste -----
+// Zu groß für eine Paketdatei (Updater: max. 2 MiB): Release-Builds pinnen ihren SHA-256 hier, der Pi lädt
+// die Datei einmal aus dem signierten Update-Kanal und prüft sie vor jedem Laden.
+const PINNED_FUNCTIONS=null;
+const BUILTIN_CACHE='ecu-functions.json.xz',BUILTIN_MAX=8*1024*1024;
+const sha=b=>crypto.createHash('sha256').update(b).digest('hex');
+let builtinFile=path.join(__dirname,'ecu-functions.json.xz'),builtinCache=null,builtinFetching=null;
+function builtin(){
+  if(builtinCache)return builtinCache;
+  try{
+    const packed=fs.readFileSync(builtinFile);
+    if(PINNED_FUNCTIONS&&sha(packed)!==PINNED_FUNCTIONS.sha256)throw Error('Funktionsliste Prüfsumme ungültig');
+    const raw=require('node:child_process').execFileSync('python3',['-I','-c',
+      'import sys,lzma;sys.stdout.buffer.write(lzma.decompress(sys.stdin.buffer.read(),memlimit=134217728))'],
+      {input:packed,maxBuffer:64*1024*1024,timeout:30000});
+    const data=JSON.parse(raw),byVariant=new Map();
+    for(const [variant,rows] of Object.entries(data.variants)){
+      const ecu=PRG_ADDRESS[variant]??VARIANT_ADDRESS[variant]??null;
+      byVariant.set(variant,rows.map(r=>({file:variant,ecu,name:r[0],id:r[1],result:r[2],info:r[3],unit:r[4],order:r[5],type:r[6],
+        mul:r[7],div:r[8],add:r[9],services:r[10],resTable:r[11],category:r[12]})));
+    }
+    return builtinCache={byVariant};
+  }catch(e){return null;}
+}
+function builtinState(){return builtinCache?'ready':builtinFetching?'downloading':PINNED_FUNCTIONS?'missing':'bundled';}
+// Geprüfte Kopie nutzen, sonst herunterladen. Wirft nie; liefert den Zustand.
+async function ensure(dir,base){
+  if(!PINNED_FUNCTIONS)return builtinState();
+  const target=path.join(dir,BUILTIN_CACHE);
+  try{if(sha(fs.readFileSync(target))===PINNED_FUNCTIONS.sha256){builtinFile=target;return 'ready';}}catch(e){}
+  if(builtinFetching)return builtinFetching;
+  builtinFetching=(async()=>{
+    try{
+      const r=await fetch(base+PINNED_FUNCTIONS.file,{redirect:'error',signal:AbortSignal.timeout(120000)});
+      if(!r.ok)throw Error('HTTP '+r.status);
+      const data=Buffer.from(await r.arrayBuffer());
+      if(data.length>BUILTIN_MAX||sha(data)!==PINNED_FUNCTIONS.sha256)throw Error('Prüfsumme oder Größe ungültig');
+      const temp=target+'.'+process.pid+'.tmp';
+      fs.writeFileSync(temp,data,{mode:0o600});fs.renameSync(temp,target);
+      builtinFile=target;builtinCache=null;
+      return 'ready';
+    }catch(e){return 'missing';}
+    finally{builtinFetching=null;}
+  })();
+  return builtinFetching;
+}
+/** Ältere Importe: '-' wurde zu 0 (Teiler 0 gibt es nie) und Dienste nur an ';' getrennt. */
+function repair(cat){
+  if(!cat||!Array.isArray(cat.functions))return cat;
+  for(const f of cat.functions){
+    if(f.div===0){f.div=null;if(f.mul===0)f.mul=null;if(f.add===0)f.add=null;}
+    if(Array.isArray(f.services))f.services=splitServices(f.services.join(';'));
+  }
+  return cat;
+}
+/** Eigener Import plus eingebaute Funktionen der Varianten dieses Fahrzeugs; eigene Dateien haben Vorrang. */
+function combine(own,variants){
+  const b=builtin(),ownFiles=new Set(own?own.files:[]);
+  const picked=b?[...new Set(variants)].filter(v=>b.byVariant.has(v)&&!ownFiles.has(v)).sort():[];
+  if(!own&&!picked.length)return null;
+  const functions=(own?own.functions:[]).concat(...picked.map(v=>b.byVariant.get(v)));
+  return {importedAt:own?own.importedAt:null,count:functions.length,files:[...ownFiles,...picked].sort(),functions,builtinVariants:picked};
+}
+
 const hexBytes=s=>String(s||'').trim().split(/\s+/).filter(Boolean).map(b=>parseInt(b,16));
 
-module.exports={convert,search,decode,lookup,hexBytes,PRG_ADDRESS,parseCsv};
+module.exports={convert,search,decode,lookup,hexBytes,PRG_ADDRESS,parseCsv,builtin,builtinState,ensure,repair,combine};

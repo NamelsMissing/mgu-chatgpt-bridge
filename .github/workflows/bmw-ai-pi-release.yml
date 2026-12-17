@@ -69,6 +69,7 @@ jobs:
           node --check pi-source/github-diagnostics.js
           node pi-source/tests/test-github-diagnostics.js
           node pi-source/tests/test-dtc-catalog.js
+          node pi-source/tests/test-ecu-functions.js
           node tests/motorscope-import.mjs
           python3 tests/dtc-reference-test.py
           python3 tests/ediabas-tools-test.py
@@ -121,6 +122,13 @@ jobs:
           server=server.replace(marker,"const PINNED="+json.dumps({'file':catalog_name,'sha256':catalog_sha})+";",1)
           pathlib.Path('pi-updates').mkdir(exist_ok=True)
           (pathlib.Path('pi-updates')/catalog_name).write_bytes(catalog)
+          # The built-in ECU function list (SG_FUNKTIONEN) travels the same way.
+          functions=(root/'ecu-functions.json.xz').read_bytes();functions_sha=hashlib.sha256(functions).hexdigest()
+          functions_name='BMW_AI_ECU_Functions_'+functions_sha[:16]+'.json.xz'
+          marker="const PINNED_FUNCTIONS=null;"
+          assert server.count(marker)==1
+          server=server.replace(marker,"const PINNED_FUNCTIONS="+json.dumps({'file':functions_name,'sha256':functions_sha})+";",1)
+          (pathlib.Path('pi-updates')/functions_name).write_bytes(functions)
           contents['server.js']=server.encode()
           # Limits of the installed root updater (bmw-ai-updater.py): it rejects anything larger.
           for name,raw in contents.items():

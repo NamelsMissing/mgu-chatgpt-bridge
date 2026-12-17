@@ -160,7 +160,7 @@ const english={
   "Steuergeräte": "Control units",
   "PRG-Liste nicht geladen.": "PRG list not loaded.",
   "PRG-Liste importieren": "Import PRG list",
-  "03_Diagnosefunktionen.csv aus deinen eigenen SGBD-Dateien (*.prg), erzeugt mit tools/extract_diag_functions.py. Bleibt auf dem Pi.": "03_Diagnosefunktionen.csv from your own SGBD files (*.prg), created with tools/extract_diag_functions.py. Stays on the Pi.",
+  "Optional, die eingebaute Liste deckt die identifizierten Steuergeräte schon ab: eigene 03_Diagnosefunktionen.csv aus SGBD-Dateien (tools/extract_diag_functions.py). Bleibt auf dem Pi.": "Optional, the built-in list already covers the identified control units: your own 03_Diagnosefunktionen.csv from SGBD files (tools/extract_diag_functions.py). Stays on the Pi.",
   "Importieren": "Import",
   "z. B. getriebeoel temperatur oder 0x6000": "e.g. transmission oil temperature or 0x6000",
   "Adresse": "Address",
@@ -864,6 +864,11 @@ const english={
   ") · gelesen": ") · read",
   "Kennungen aus": "identifiers from",
   "PRG-Dateien · importiert": "PRG files · imported",
+  "Steuergeräten": "control units",
+  "Steuergeräte aus der eingebauten Liste": "control units from the built-in list",
+  "eigene PRG-Liste importiert": "own PRG list imported",
+  "Eingebaute Funktionsliste wird geladen …": "Loading the built-in function list …",
+  "Steuergeräte noch nicht identifiziert: Fehlerspeicher einmal auslesen. Bis dahin Lesen nur als Rohbytes.": "Control units not identified yet: read the fault memory once. Until then reading returns raw bytes only.",
   "PRG-Liste nicht geladen. Lesen geht trotzdem mit Adresse und Kennung, dann nur als Rohbytes.": "PRG list missing. Reading by address and identifier still works, returning raw bytes only.",
   "Antwort:": "Response:",
   "Abgelehnt: NRC 0x": "Rejected: NRC 0x",
@@ -2936,7 +2941,15 @@ $('mguAppLogDownload').onclick=()=>{
 
 // ----- Diagnose: Steuergeräte (PRG-Liste, Lesen per 0x22, Steuern nur mit Bestätigung) -----
 async function refreshEcuCatalog(){
-  try{const c=await api('/ecu/catalog');$('ecuCatalogInfo').textContent=c?c.count+tr(' Kennungen aus ')+c.files.length+tr(' PRG-Dateien · importiert ')+stamp(c.importedAt):tr('PRG-Liste nicht geladen. Lesen geht trotzdem mit Adresse und Kennung, dann nur als Rohbytes.');}
+  try{
+    const c=await api('/ecu/catalog'),parts=[];
+    if(c&&c.count)parts.push(c.count+tr(' Kennungen aus ')+c.files.length+tr(' Steuergeräten'));
+    if(c&&c.builtinVariants)parts.push(c.builtinVariants+tr(' Steuergeräte aus der eingebauten Liste'));
+    if(c&&c.importedAt)parts.push(tr('eigene PRG-Liste importiert ')+stamp(c.importedAt));
+    $('ecuCatalogInfo').textContent=parts.length?parts.join(' · '):
+      c&&(c.builtin==='missing'||c.builtin==='downloading')?tr('Eingebaute Funktionsliste wird geladen …'):
+      tr('Steuergeräte noch nicht identifiziert: Fehlerspeicher einmal auslesen. Bis dahin Lesen nur als Rohbytes.');
+  }
   catch(e){$('ecuCatalogInfo').textContent=consoleHumanError(e);}
 }
 function ecuShow(title,r){

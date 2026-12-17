@@ -16,7 +16,7 @@ const serviceReference=require('./service-reference');
 const telemetry=require('./telemetry');
 const ecuCatalog=require('./ecu-catalog');
 const {URL}=require('node:url');
-const SERVER_VERSION='0.17.1'; // Also embedded in server-rendered HTML for safe browser refresh.
+const SERVER_VERSION='0.18.0'; // Also embedded in server-rendered HTML for safe browser refresh.
 const loadEnv=(file)=>{if(!fs.existsSync(file))return;for(const line of fs.readFileSync(file,'utf8').split(/\r?\n/)){const m=/^([A-Z_]+)=(.*)$/.exec(line.trim());if(m&&!process.env[m[1]])process.env[m[1]]=m[2];}};
 loadEnv(path.join(__dirname,'.env'));
 const PORT=Number(process.env.PORT||8790), HOST=process.env.HOST||'127.0.0.1';
@@ -188,12 +188,27 @@ function agentTooOld(e,version,what){if(e.status===404)return Object.assign(Erro
 async function mguApps(){try{return await(await mguRequest('GET','/v1/apps',null,30000)).json();}catch(e){throw agentTooOld(e,'0.2.16','App-Logs');}}
 async function mguAppLogs(app,lines){try{return await(await mguRequest('POST','/v1/apps/logs',{app,lines},45000)).json();}catch(e){throw agentTooOld(e,'0.2.16','App-Logs');}}
 const ecuControlText=p=>'0x'+p.ecu.toString(16).toUpperCase()+' '+p.service.toString(16).toUpperCase()+' '+p.data+(p.session==='extended'?' (Extended Session)':'');
-let ecuCatalogCache={mtime:null,data:null};
-function loadEcuCatalog(){
+let ecuCatalogCache={mtime:null,data:null},ecuCombinedCache={key:null,data:null};
+function loadOwnEcuCatalog(){
   const file=path.join(DATA,'ecu-functions.json');
-  try{const m=fs.statSync(file).mtimeMs;if(ecuCatalogCache.mtime!==m)ecuCatalogCache={mtime:m,data:JSON.parse(fs.readFileSync(file,'utf8'))};}
+  try{const m=fs.statSync(file).mtimeMs;if(ecuCatalogCache.mtime!==m)ecuCatalogCache={mtime:m,data:ecuCatalog.repair(JSON.parse(fs.readFileSync(file,'utf8')))};}
   catch(e){ecuCatalogCache={mtime:null,data:null};}
   return ecuCatalogCache.data;
+}
+// Varianten dieses Fahrzeugs: per 22 F150 gelesen, beim G21 (Wartungsprofil) sonst laut SVT.
+function vehicleEcuVariants(){
+  const faults=vehicleFaults(),identity=faults.identity||{},out=new Set();
+  for(const id of Object.values(identity))if(id.variant)out.add(id.variant);
+  if(usesG21Plan(st.vehicle?.maintenance?.profile))
+    for(const [address,variant] of Object.entries(G21_SVT_VARIANT))if(!identity[address]?.variant)out.add(variant);
+  return [...out].sort();
+}
+/** Eigene PRG-Liste (Vorrang) plus eingebaute Funktionen der Steuergeräte dieses Fahrzeugs. */
+function loadEcuCatalog(){
+  const own=loadOwnEcuCatalog(),variants=vehicleEcuVariants();
+  const key=JSON.stringify([ecuCatalogCache.mtime,variants,ecuCatalog.builtinState()]);
+  if(ecuCombinedCache.key!==key)ecuCombinedCache={key,data:ecuCatalog.combine(own,variants)};
+  return ecuCombinedCache.data;
 }
 async function mguEcu(p,mode){
   const body={mode,ecu:p.ecu,service:mode==='read'?0x22:p.service,data:mode==='read'?[p.did>>8,p.did&0xFF].map(b=>b.toString(16).padStart(2,'0')).join(' '):p.data,session:mode==='read'?'default':p.session};
@@ -1817,7 +1832,7 @@ const MCP_TOOLS=[
     description:'Propose reading the logs and error records of one MGU app: tail of every log file (<id>.log, .log.1, other *.log), all ERROR/FATAL/WARN lines, diagnostics/report files (e.g. *-diagnostics.json, *-report.json) and matching system journal lines. Files that look like credentials are skipped. app = app id (e.g. active_sound, dpf_monitor) or directory name (oap_12). Requires owner approval (or auto-approval). Returns a job_id.',
     properties:{app:{type:'string',maxLength:120},lines:{type:'integer',minimum:20,maximum:5000},reason:reasonProp},required:['app','reason'],job:a=>['app_logs',{app:a.app,lines:a.lines}]},
   {name:'search_ecu_functions',title:'Search control-unit functions',readOnly:true,
-    description:'Search the owner\'s PRG analysis of this car (imported on the Pi) for control-unit values and routines: DID, name, info, unit, data type, scaling, UDS services (22 read, 2E write, 2F actuator, 31 routine) and the diagnostic address. Use it before request_ecu_read or request_ecu_control; do not guess DIDs. Does not contact the vehicle.',
+    description:'Search the control-unit functions of this car (built-in SGBD list for the identified control units, or the owner\'s imported PRG analysis) for values and routines: DID, name, info, unit, data type, scaling, UDS services (22 read, 2E write, 2F actuator, 31 routine) and the diagnostic address. Use it before request_ecu_read or request_ecu_control; do not guess DIDs. Does not contact the vehicle.',
     properties:{query:{type:'string',maxLength:120,description:'Words (e.g. "getriebeoel temperatur") or a DID like 0x6000.'},ecu:{type:'string',description:'Optional address, e.g. 0x18.'},service:{type:'string',enum:['22','2E','2F','31']},limit:{type:'integer',minimum:1,maximum:100}},required:['query']},
   {name:'request_ecu_read',title:'Propose: read a control-unit value',
     description:'Propose reading one value from one control unit (UDS 0x22, one DID) through the MGU app Vehicle Data. Read-only. The result contains the raw reply and, where the DID is in the owner\'s PRG list, the decoded value with unit. Requires owner approval (or auto-approval). Returns a job_id.',
@@ -1888,7 +1903,7 @@ async function mcpCall(name,args,client){
   }
   if(name==='search_ecu_functions'){
     const cat=loadEcuCatalog();
-    if(!cat)return {functions:[],note:'No PRG analysis imported on the Pi yet. The owner can import 03_Diagnosefunktionen.csv under Diagnose → Steuergeräte.'};
+    if(!cat)return {functions:[],note:'No ECU functions for this car yet: the built-in list covers the control units identified by the last fault memory read (read it once), or the owner imports 03_Diagnosefunktionen.csv under Diagnose → Steuergeräte.'};
     const ecu=args.ecu!==undefined?hexInt(args.ecu,0xFF):null;
     return {imported_at:cat.importedAt,functions:ecuCatalog.search(cat,{q:args.query,ecu,service:args.service||null,limit:args.limit||40}),
       note:'Static PRG data, not verified on this car. ecu null = address unknown; ask the owner. structured = several result fields; only raw bytes are decoded.'};
@@ -2444,7 +2459,8 @@ function route(req,res){const url=new URL(req.url,'http://localhost');const p=ur
   // ----- MGU-Dateibrowser (eigene Lesezugriffe, direkt) -----
   // ----- Steuergeräte: PRG-Liste, Lesen (0x22), Steuern (0x2E/0x2F/0x31, nur mit ausdrücklicher Bestätigung) -----
   if(p==='/api/v1/ecu/catalog'){
-    if(req.method==='GET'){const c=loadEcuCatalog();return send(res,200,c?{importedAt:c.importedAt,count:c.count,files:c.files}:null);}
+    if(req.method==='GET'){const c=loadEcuCatalog();return send(res,200,{importedAt:c?.importedAt||null,count:c?.count||0,files:c?.files||[],
+      builtinVariants:c?.builtinVariants?.length||0,builtin:ecuCatalog.builtinState(),identified:vehicleEcuVariants().length});}
     if(req.method==='POST'){
       const d=await body(req,20*1024*1024),data=ecuCatalog.convert(d.csv);
       const file=path.join(DATA,'ecu-functions.json'),tmp=file+'.'+uid()+'.tmp';
@@ -2668,6 +2684,9 @@ if(require.main===module){localFaultTexts();http.createServer(route).listen(PORT
  // DTC-Katalog liegt im signierten Update-Kanal (Paketdateien max. 2 MiB); bis er geprüft vorliegt, alle 30 min erneut.
  const fetchDtcCatalog=()=>dtcCatalog.ensure(DATA,GITHUB_UPDATE_BASE).then(s=>{if(s!=='ready'&&s!=='bundled')setTimeout(fetchDtcCatalog,AUTO_UPDATE_EVERY).unref();});
  setTimeout(fetchDtcCatalog,5000).unref();
+ // Eingebaute Steuergeräte-Funktionsliste ebenso aus dem Update-Kanal.
+ const fetchEcuFunctions=()=>ecuCatalog.ensure(DATA,GITHUB_UPDATE_BASE).then(s=>{if(s!=='ready'&&s!=='bundled')setTimeout(fetchEcuFunctions,AUTO_UPDATE_EVERY).unref();});
+ setTimeout(fetchEcuFunctions,8000).unref();
  // Gefundene Logs, die beim letzten Versuch nicht geholt werden konnten (MGU offline), erneut anstoßen.
  setInterval(()=>{for(const r of Object.values(st.logLibrary.found))if(st.logLibrary.auto===true&&r.status==='failed'&&/MGU|fetch|timeout|aborted/i.test(r.error||''))r.status='queued';pumpLogQueue();},10*60000).unref();}
 module.exports={autoUpdateOnce,nextBmwService,faultDetails,route,pollOnce,noteFaultMemory,faultsView,runJob,jobFor,exportChatDocument,setDiagMode,diagView};

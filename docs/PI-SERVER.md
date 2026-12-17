@@ -36,8 +36,11 @@ The review covered tracked source files on the current branch. It did not inspec
 
 ## ECU function catalog
 
-The ECU interface (read values with UDS 0x22, propose 0x2E/0x2F/0x31 commands) decodes and searches values with the
-owner's `03_Diagnosefunktionen.csv`. Create it from your own BMW SGBD files with
+The ECU interface (read values with UDS 0x22, propose 0x2E/0x2F/0x31 commands) decodes and searches values with a
+function list per control unit. A built-in list (`pi-source/ecu-functions.json.xz`, SG_FUNKTIONEN of 462 identifiable
+SGBDs, built with `tools/build_ecu_functions.py`) is fetched from the signed update channel like the DTC catalog; the Pi
+uses the entries of the control units it identified with 22 F150 at the last fault memory read. Optionally, an owner's
+own `03_Diagnosefunktionen.csv` takes precedence for the SGBDs it contains. Create it from your own BMW SGBD files with
 `python3 -I tools/extract_diag_functions.py 03_Diagnosefunktionen.csv /path/to/Ecu` and import it in the dashboard
 under Diagnose → Steuergeräte. The tool reads the table `SG_FUNKTIONEN` of every `*.prg`; the diagnostic address of each
 SGBD comes from `pi-source/sgbd-index.json`. SGBD files and the CSV stay with the owner; they are not part of this

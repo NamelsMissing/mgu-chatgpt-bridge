@@ -340,6 +340,17 @@ const iso=ms=>new Date(Date.now()+ms).toISOString();
     assert.equal(data.ecus.find(e=>e.ecu===0x29).sgbdIndex,null,'only upper-case 6-digit hex is accepted');
   }
 
+  // Eingebaute Funktionsliste: Steuergeräte aus F150 (ZGW_01, BAT48_15) und, beim G21, laut SVT.
+  {
+    const info=(await api('GET','/ecu/catalog')).data;
+    assert.equal(info.importedAt,null);
+    assert.ok(info.count>1000&&info.builtinVariants>10,'built-in functions without any import');
+    assert.ok(info.files.includes('ZGW_01')&&info.files.includes('BAT48_15')&&info.files.includes('D83BX7C0'));
+    assert.ok(!info.files.includes('ZGW_SP18'),'the read identity replaces the SVT assumption at 0x10');
+    const found=(await api('GET','/ecu/functions?q=0x2540&ecu=0x0D')).data.functions;
+    assert.equal(found[0].name,'MILE_KM_EEPROM');
+  }
+
   // ----- Einstellungen -----
   let s=(await api('GET','/notify')).data;assert.equal(s.enabled,true);assert.ok(s.log.length>0);assert.equal(s.hasToken,false);
   assert.equal((await api('POST','/notify',{server:'http://ntfy.example'})).status,400,'https only');
