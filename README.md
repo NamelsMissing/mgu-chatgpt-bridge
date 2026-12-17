@@ -2,6 +2,19 @@
 
 BMW AI connects the MGU head unit to a Raspberry Pi on your private Tailscale network. The MGU apps handle setup and collect vehicle data. The Pi hosts the browser dashboard for diagnostics, service history, trip statistics, files and approvals. An optional MCP connector lets Claude submit diagnostic requests while Diagnostic Mode is active.
 
+## Start here
+
+You do not need a public web server, a domain, Claude, or an OpenAI API key to use the vehicle dashboard. You need a Raspberry Pi with internet access, a BMW iDrive 7 MGU on which MGU Store already works, and a private Tailscale network (Tailnet).
+
+The Pi is the computer that runs the website; the car does not host this website. The Bridge and Vehicle Data are installed in the car, not on the Pi. Your phone or computer opens the website in a normal browser.
+
+1. [Install the website on a new Raspberry Pi](docs/PI-SERVER.md#1-prepare-the-raspberry-pi) and open it in your browser.
+2. [Install and pair the car apps](README-INTEGRATED-TAILSCALE.md). This enables vehicle data.
+3. [Learn what every dashboard page does](docs/PI-SERVER.md#5-use-the-dashboard).
+4. Optionally connect [Claude](README-CLAUDE-MCP.md), configure [signed updates](README-PI-AUTOUPDATES.md), or enable [private GitHub diagnostic reports](docs/PI-GITHUB-DIAGNOSE.md).
+
+If you already have a working Pi, do not reinstall it. Use the existing dashboard and its configured updater, if available.
+
 ## MGU apps and dependencies
 
 | Component | Runs on | What it does |
@@ -18,13 +31,15 @@ MotorScope is a phone-side client. It pairs with the Companion Agent directly ov
 
 ## Setup
 
-1. Set up the [Raspberry Pi server](docs/PI-SERVER.md) in your private Tailnet and make its web interface reachable through Tailscale Serve.
+1. Follow the [complete Pi installation guide](docs/PI-SERVER.md). It covers prerequisites, first start, automatic startup, private browser access and troubleshooting.
 2. Add [this repository](https://github.com/NamelsMissing/mgu-chatgpt-bridge) on branch `main` to MGU Store. Install **MGU Analysis Bridge / BMW AI**, **BMW AI Companion Agent**, and **Vehicle Data**. Install the external Tailscale background tool for the Pi connection.
 3. In BMW AI Bridge, choose **Netzwerk verbinden** (Connect network) and scan the Tailscale sign-in QR code with a phone. Authorise the head unit in the same Tailnet as the Pi.
 4. Choose **Mit Raspberry Pi koppeln** (Pair with Raspberry Pi). Scan the pairing QR code and confirm in the Pi dashboard. The Companion Agent looks for a Pi named `bmw-ai-pi` via MagicDNS.
 5. For optional features, see [Claude MCP](README-CLAUDE-MCP.md) and [signed Pi updates](README-PI-AUTOUPDATES.md). To receive phone notifications, configure ntfy under **System** in the dashboard and subscribe to the displayed topic.
 
 ## Pi dashboard
+
+The website automatically selects German or English from the browser's preferred languages (English fallback). The Pi includes a BMW fault-text catalog; importing a separate DTC database is not required for normal fault-text lookup. See the [dashboard walkthrough](docs/PI-SERVER.md#5-use-the-dashboard).
 
 | Area | Features |
 | --- | --- |
@@ -34,7 +49,7 @@ MotorScope is a phone-side client. It pairs with the Companion Agent directly ov
 | Console and files | Authenticated owner console for the paired head unit, file browsing, log downloads and the Pi's local library. |
 | System | Notifications, signed updates and server logs. |
 
-The Pi dashboard runs inside your Tailnet. Tailscale Funnel exposes only the MCP and related sign-in routes while Diagnostic Mode is enabled. The ordinary Vehicle Data polling and MotorScope service-history access are read-only with respect to the vehicle. Pi 0.15.0 also supports separate ECU control requests, which require manual confirmation and a stationary vehicle. Eligible requests can run automatically when the owner enables auto-approval. The authenticated owner console has root-level access to the paired MGU.
+The Pi dashboard runs inside your Tailnet. Tailscale Funnel exposes only the MCP and related sign-in routes while Diagnostic Mode is enabled. The ordinary Vehicle Data polling and MotorScope service-history access are read-only with respect to the vehicle. Separate ECU control requests require manual confirmation and a stationary vehicle. Other eligible requests can run automatically when the owner enables auto-approval; leave this disabled unless you understand the consequences. The authenticated owner console has root-level access to the paired MGU.
 
 ## Development
 
