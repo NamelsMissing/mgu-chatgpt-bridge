@@ -1,16 +1,30 @@
-# BMW AI Raspberry Pi – update source
+# BMW AI Raspberry Pi – website source
 
-This directory holds only publishable server source and a public signing key. Never commit private Ed25519 keys, ChatGPT tokens, `.env` files or user state.
+This directory contains the Node.js website, diagnostic and telemetry modules, static browser files, the bundled fault-code catalog, tests and a **public** update-verification key. It is not an MGU Store app.
 
-To publish updates, update `VERSION` and the five application files (`server.js`, `siwc.js`, `public/app.js`, `public/index.html`, `public/style.css`). The GitHub Actions workflow signs and publishes `pi-updates/stable.json` and the matching signed ZIP. The private signing key is stored **only** in the GitHub Actions secret `BMW_AI_UPDATE_SIGNING_KEY_B64`.
+## Install or use the website
 
-`README-CLAUDE-MCP.md` in the repository root describes the diagnostic mode and the MCP endpoint for Claude.
+- [Fresh Pi installation, private browser access and automatic startup](../docs/PI-SERVER.md).
+- [Install the MGU components and pair the car](../README-INTEGRATED-TAILSCALE.md).
+- [Dashboard pages and troubleshooting](../docs/PI-SERVER.md#5-use-the-dashboard).
+- [Optional Claude connection](../README-CLAUDE-MCP.md).
+- [Signed updates and the distinction from a source install](../README-PI-AUTOUPDATES.md).
 
-The Raspberry Pi polls the `pi-updates` channel only when auto updates are enabled in the BMW AI web UI. No router ports are required.
+From the repository root, `node pi-source/server.js` starts the server after you have created its private `pi-source/.env` (see the installation guide). Node.js 20+ and Python 3 are required; there are no npm dependencies for the Pi server. The default listener is `127.0.0.1:8790`. Use Tailscale Serve to open the website from another device.
 
-## Fahrzeug, Service und Dateien (ab 0.6.0)
+## What is stored where?
 
-- **Fahrzeug:** Kilometerstand mit Verlauf, Fälligkeiten und Serviceheft. Standard: Motoröl und Ölfilter alle 12 Monate oder 8.000 km, je nachdem, was zuerst kommt. Weitere Wartungsarten mit eigenem Intervall lassen sich anlegen; eine feste Fälligkeit (z. B. laut Anzeige im Fahrzeug) gilt statt des Intervalls, bis die Wartung als erledigt eingetragen wird. Der Kilometerstand kommt von dir. Liefert der MGU-Agent unter `vehicle.mileageKm` einen Wert, wird er übernommen; der aktuelle Agent hat dafür noch keine Quelle.
-- **Dateien:** Dateibrowser und Suche in den freigegebenen MGU-Ordnern (`/etc/cinemo`, `/etc/oap`, `/usr/lib/oap-mainapp`, `/var/log`). Eigene Lesezugriffe laufen ohne Freigabe; geholte Dateien liegen in der Bibliothek auf dem Pi.
-- **Gefundene Logs:** Logdateien aus freigegebenen Claude-Aufträgen und aus dem MCP-Werkzeug `report_log_files` erscheinen unter „Gefundene Logs“. Sie werden per Klick oder, wenn eingeschaltet, automatisch auf den Pi geholt. Ihr Inhalt geht dabei nicht an Claude.
-- **Claude:** neue Werkzeuge `get_vehicle_overview` (nur lesen, Daten vom Pi) und `report_log_files`.
+| Path | Contents |
+| --- | --- |
+| `server.js` and the other JS/JSON modules | Server logic, vehicle telemetry, service references, fault resolution and diagnostic connections. |
+| `public/` | Browser interface, with automatic German/English language selection. |
+| `dtc.json.xz` | Bundled fault-text catalog; no manual DTC import needed for normal lookup. |
+| `VERSION` | Pi server version, not an MGU app version. |
+| `release-public.pem` | Public key used for signed updates. |
+| `.env`, `.private/` (local only) | Credentials, sessions, vehicle data, databases, files and chats. Never commit or share these. |
+
+The default data directory is `.private/` relative to the server, or the path configured in `DATA_DIR`. Back it up privately before updating.
+
+## Develop and publish
+
+Run `npm run test:pi` from the repository root. The [release workflow](../.github/workflows/bmw-ai-pi-release.yml) performs additional checks, packages the necessary modules and data, signs the update archive and publishes the stable channel. Only maintainers need the private signing secret; end users do not. Do not change VERSION for documentation-only edits. See the [release guide](../README-PI-AUTOUPDATES.md).

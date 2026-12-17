@@ -4,6 +4,15 @@ Vehicle Data starts with iDrive and reads mileage, BMW Condition Based Service (
 
 The app writes its snapshot to `bmw-vehicle-data.json` in the app data directory (`/var/opt/public/oap/oap_<uid>/data/`). The [BMW AI Companion Agent](../../native/mgu-ai-agent/component.json) reads the file and forwards data to the Pi. The [BMW AI Bridge app](../mgu_chatgpt_bridge/README.md) handles Pi pairing and displays the MotorScope pairing code. MotorScope can read the stored service history through the Companion Agent over the vehicle hotspot.
 
+## Install and see the readings
+
+1. Add this repository (`https://github.com/NamelsMissing/mgu-chatgpt-bridge`, branch `main`) to your working MGU Store.
+2. Install **Vehicle Data**. For the Pi dashboard, install the Bridge and Companion Agent as well, then [pair the car with the Pi](../../README-INTEGRATED-TAILSCALE.md).
+3. With the car awake, open the app in iDrive to inspect its readings. On the [Pi website](../../docs/PI-SERVER.md#5-use-the-dashboard), open Vehicle, Statistics or Faults. Initial readings can take time; trip statistics need recorded trips.
+4. If data is missing, check the Companion Agent connection, whether Vehicle Data is running and whether the corresponding equipment exists in the car. A missing measurement is not a zero value.
+
+For MotorScope service history, use the Bridge's MotorScope code and the car hotspot. The Pi and Tailscale are not required for that separate connection.
+
 ## Sources and refresh intervals
 
 | Reading | Source | Refresh |
@@ -16,7 +25,7 @@ The app writes its snapshot to `bmw-vehicle-data.json` in the app data directory
 | Fault memory | UDS read of diagnostic trouble codes and status. | About 90 seconds after start and on request from the Pi. |
 | DPF | DDE measurements. [DPF Monitor](https://github.com/NamelsMissing/mgu-apps/tree/main/apps/dpf_monitor) offers a separate iDrive view. | Main readings every five minutes. Secondary readings every 30 minutes. |
 
-The Companion Agent passes Pi requests, such as a fault scan, through `bmw-vehicle-request.json`. Vehicle Data checks the request file every three seconds. The app replaces its data snapshot atomically and updates its heartbeat separately from measurement timestamps. The app reports fault codes and status. The Pi can resolve fault text using a locally imported reference.
+The Companion Agent passes Pi requests, such as a fault scan, through `bmw-vehicle-request.json`. Vehicle Data checks the request file every three seconds. The app replaces its data snapshot atomically and updates its heartbeat separately from measurement timestamps. The app reports fault codes and status. The Pi includes a fault-text catalog and uses ECU identity and variant evidence for lookup. A manual fault-text database import is not required for normal use.
 
 Routine polling uses read services. Since 0.2.20, after each fault memory read it also reads the SGBD index (UDS 0x22 0xF150) of every answering control unit, as EDIABAS does to identify a unit; the Pi uses it to pick the exact variant's fault texts. Vehicle Data 0.2.19 also participates in the separate ECU control flow introduced with Pi 0.15.0. That flow requires explicit approval and a stationary vehicle. MotorScope's service-history interface reads or refreshes the stored history.
 

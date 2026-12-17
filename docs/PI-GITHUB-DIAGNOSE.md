@@ -1,17 +1,18 @@
-# Diagnoseberichte vom Pi auf GitHub
+# Optional private GitHub diagnostic reports
 
-Ab Pi-Version 0.10.7 kann der BMW AI Assistant einen kompakten Diagnosebericht in einem privaten GitHub-Repository aktualisieren. Die Automatik ist bei der Installation ausgeschaltet.
+This is an optional troubleshooting feature of the [Pi website](PI-SERVER.md). It is not needed for installation, vehicle pairing, fault-text lookup or signed updates. It is disabled by default.
 
-## Einrichtung
+## Set it up
 
-1. In GitHub unter **Settings → Developer settings → Personal access tokens → Fine-grained tokens** ein Token mit einer passenden Laufzeit erstellen. Als **Resource owner** das Konto des Ziel-Repositorys auswählen, das Token auf **Only select repositories** beschränken und das private Diagnose-Repository auswählen. Unter **Repository permissions** für **Contents** den Wert **Read and write** wählen. Die Standardberechtigung für **Metadata** genügt. Das Repository braucht einen initialen Commit und die Möglichkeit, die Zieldatei auf dem Standardbranch zu aktualisieren.
-2. Auf der privaten BMW-AI-Website **System → Diagnoseberichte auf GitHub** öffnen. `Konto/Repository` und das Token eingeben, **Automatische Übertragung freigeben** auswählen und speichern. Das Token bleibt in einer eigenen Datei mit Modus `0600` im Datenverzeichnis des Pi.
-3. Die Seite zeigt den Zeitpunkt des letzten bestätigten Berichts und eventuelle GitHub-Fehler. Zum Abschalten die Freigabe abwählen und speichern.
+1. Create a **private** GitHub repository for reports, with an initial commit. Do not use a public app-source repository.
+2. In GitHub, go to **Settings → Developer settings → Personal access tokens → Fine-grained tokens**. Create a token with an expiry date. Select the owner of the destination repository, choose **Only select repositories**, select only the private reports repository, and set **Contents** to **Read and write**. The standard Metadata permission is sufficient.
+3. Open the private BMW AI website, go to **System → GitHub diagnostic reports** (German: System → Diagnoseberichte auf GitHub), enter the owner/repository and token, enable automatic transfer, and save. The token is stored in a separate local file with mode 0600.
+4. The dashboard shows the last confirmed report and any GitHub error. Disable the option and save to stop new reports. Revoke the token in GitHub when it is no longer needed.
 
-## Inhalt und Zeitpunkt
+## What is sent?
 
-Der Bericht enthält Softwareversionen, Verbindungsstatus, HTTP-Ergebnisse bekannter Diagnose-Endpunkte, Datenquellen, Abfrage- und Decoderstatus sowie Zeitstempel des letzten erfolgreichen Empfangs. Die Feldnamen und Statuswerte stammen aus einer festen Liste. Freitext, Fahrzeugmesswerte, FIN, Rohdaten, Sensor-IDs, Fahrzeugdateien und Zugangsdaten sind ausgeschlossen.
+Reports include software versions, connection status, known diagnostic endpoint HTTP results, data-source status, polling and decoder status, and timestamps of the last successful receipt. Field names and status values come from a fixed list. Free text, vehicle measurements, VIN, raw data, sensor identifiers, vehicle files and credentials are excluded.
 
-Der Pi prüft vor jeder Übertragung die private Sichtbarkeit des Ziel-Repositorys. Er nimmt nach dem ersten Fehler höchstens alle fünf Minuten den neuesten geänderten Zustand auf, einschließlich einer anschließenden Wiederherstellung. Gleiche Zustände erzeugen keine neuen Commits. Mehrere schnelle Zustandswechsel können zu einem Bericht zusammenfallen. GitHub speichert `diagnostics/latest.json` auf dem Standardbranch. Frühere Berichte bleiben im Commit-Verlauf verfügbar.
+The Pi verifies that the target repository is private before each upload. After the first error, it records the latest changed state at most every five minutes, including subsequent recovery. Identical states produce no new commits; several quick transitions may be combined. Reports are written to `diagnostics/latest.json` on the default branch. Older reports remain in Git history.
 
-Die Datenübertragung läuft vom Pi zu GitHub über HTTPS. Wird der Pi gestoppt oder hat er keinen Internetzugang, kann er keinen Bericht senden. Verbindungsfehler werden lokal angezeigt und beim nächsten zulässigen Durchlauf erneut versucht.
+The Pi initiates an outbound HTTPS connection to GitHub. It cannot send reports while stopped or offline. Connection errors are shown locally and retried at the next eligible opportunity. Never paste the token into an issue, commit, public README or chat.

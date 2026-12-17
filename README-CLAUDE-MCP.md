@@ -4,6 +4,12 @@ The [BMW AI Pi server](docs/PI-SERVER.md) can accept diagnostic requests from Cl
 
 Claude can see the bridge status, vehicle summaries and its own jobs. It can propose MGU system checks, file and app-log requests, console commands, fault scans and supported ECU requests. The Pi dashboard manages approvals. Eligible jobs follow the owner's auto-approval setting. ECU control always requires manual approval and a stationary vehicle. Results returned to Claude may include data from the vehicle or approved file contents.
 
+## Before you connect
+
+First complete the [Pi installation](docs/PI-SERVER.md) and [car pairing](README-INTEGRATED-TAILSCALE.md). Claude is optional; you can use the dashboard without an AI account. A Claude client that supports custom remote MCP connectors is required for this feature. The Pi website's optional OpenAI API key is unrelated to Claude MCP.
+
+MCP is a connection that lets Claude request diagnostic work from your own server. It is not a permanent public login to your Pi. Start with auto-approval disabled, inspect every proposed operation, and stop Diagnostic Mode when finished.
+
 ## Connect Claude
 
 1. On the Pi dashboard, open **Diagnosis** and start Diagnostic Mode.
@@ -22,6 +28,10 @@ sudo tailscale serve --bg --tcp=8790 tcp://127.0.0.1:8790
 ```
 
 With the default Pi port shown above, open `http://<Pi-Tailnet-IP>:8790/` from a device on your Tailnet. Tailscale encrypts that connection. Claude continues to use the HTTPS MCP address.
+
+## Verify and disconnect
+
+Ask Claude to retrieve the bridge status first, then inspect the result in the private dashboard. If a connector request does not appear, verify the displayed URL, Diagnostic Mode timeout, Funnel status and client support for remote MCP. Do not approve a mismatched code. Stop Diagnostic Mode and revoke the client if it is no longer needed. Data already returned to a client is not recalled by revocation.
 
 ## Optional Pi settings
 

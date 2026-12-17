@@ -4,6 +4,17 @@ MGU Store lists the app as **MGU Analysis Bridge / BMW AI** with the ID `mgu_cha
 
 The Bridge is the iDrive setup and status screen for BMW AI. The [Companion Agent](../../native/mgu-ai-agent/component.json) runs in the background on the head unit. The [BMW AI Pi server](../../docs/PI-SERVER.md) hosts the browser dashboard and mobile terminal. [Vehicle Data](../vehicle_data/README.md) supplies the vehicle readings, service history and trips that appear in the dashboard.
 
+## Install and use
+
+1. On a working MGU Store, add `https://github.com/NamelsMissing/mgu-chatgpt-bridge` on branch `main`.
+2. Install **MGU Analysis Bridge / BMW AI** and **BMW AI Companion Agent**. Install Vehicle Data if you want live vehicle information, and install the external Tailscale tool plus uplink for Pi access.
+3. Start the [Pi website](../../docs/PI-SERVER.md), connect the car and Pi to the same Tailnet, and follow the [QR pairing steps](../../README-INTEGRATED-TAILSCALE.md).
+4. Open the Bridge in iDrive; refresh the status, then check the private dashboard under System → Connections.
+
+The Bridge screen itself is not the Pi website. For phone access, scan the mobile terminal QR or open your Pi's private Tailscale address in the browser.
+
+## Controls
+
 | iDrive control | What happens |
 | --- | --- |
 | **Netzwerk verbinden** | Starts sign-in using the installed [Tailscale background tool](https://github.com/IterioDev/car-apps) and displays its QR code. Authorise the head unit from a phone in the same Tailnet as the Pi. |
