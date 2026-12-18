@@ -4,8 +4,8 @@
     {
       "id": "mgu_chatgpt_bridge",
       "kind": "app",
-      "title": "MGU Analysis Bridge / BMW AI",
-      "version": "0.2.3",
+      "title": "AI Companion",
+      "version": "0.2.4",
       "path": "apps/mgu_chatgpt_bridge",
       "mguHmi": [
         "ID7"

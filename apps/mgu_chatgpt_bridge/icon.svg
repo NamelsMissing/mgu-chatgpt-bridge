@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="140" height="140" viewBox="0 0 140 140">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0.6" y2="1"><stop offset="0" stop-color="#0f2d2c"/><stop offset="1" stop-color="#051312"/></linearGradient>
+    <radialGradient id="hl" cx="0.5" cy="0.38" r="0.6"><stop offset="0" stop-color="#2fe0c0" stop-opacity="0.22"/><stop offset="1" stop-color="#2fe0c0" stop-opacity="0"/></radialGradient>
+    <filter id="glow" filterUnits="userSpaceOnUse" x="0" y="0" width="140" height="140"><feGaussianBlur stdDeviation="3.2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <linearGradient id="rgb" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff3d8b"/><stop offset="0.35" stop-color="#a54bff"/><stop offset="0.65" stop-color="#2fb6ff"/><stop offset="1" stop-color="#3cf0c0"/></linearGradient>
+    <linearGradient id="heat" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ff5a1f"/><stop offset="1" stop-color="#ffc23a"/></linearGradient>
+  </defs>
+  <rect x="2" y="2" width="136" height="136" rx="30" fill="url(#bg)"/>
+  <rect x="2" y="2" width="136" height="136" rx="30" fill="url(#hl)"/>
+  <rect x="2.75" y="2.75" width="134.5" height="134.5" rx="29.25" fill="none" stroke="#ffffff" stroke-opacity="0.10" stroke-width="1.5"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+
+    <rect x="16" y="78" width="36" height="28" rx="7" stroke="#ffffff" stroke-width="5"/>
+    <path d="M24 89 H44 M24 96 H38" stroke="#ffffff" stroke-width="3.5" stroke-opacity="0.6"/>
+    <rect x="88" y="78" width="36" height="28" rx="7" stroke="#ffffff" stroke-width="5"/>
+    <circle cx="98" cy="92" r="3" fill="#ffffff" stroke="none"/><circle cx="114" cy="92" r="3" fill="#ffffff" stroke="none"/>
+    <path d="M34 78 C34 50 106 50 106 78" stroke="#2fe0c0" stroke-width="5.5" stroke-dasharray="1 10" filter="url(#glow)"/>
+    <path d="M70 22 C72 34 76 38 88 40 C76 42 72 46 70 58 C68 46 64 42 52 40 C64 38 68 34 70 22 Z" fill="#2fe0c0" stroke="#2fe0c0" stroke-width="2" filter="url(#glow)"/>
+    <path d="M26 118 H114" stroke="#ffffff" stroke-opacity="0.25" stroke-width="4"/>
+  </g>
+</svg>

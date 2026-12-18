@@ -15,7 +15,7 @@ mgu.run({async start(ctx){
  ctx.loop('MAIN',1,async()=>{
   reload();const cv=ctx.canvas(1600,520);cv.clear('#081320');cv.roundRect(24,20,1552,480,24,'#13253b');
   cv.text('BMW AI ASSISTANT',58,91,42,'#ecf7ff',{font:'bold'});
-  cv.text('ID7 / Version 0.2.3  |  Netzwerk + Pi + Handy-Terminal + MotorScope',60,131,21,'#a8c6e5');
+  cv.text('ID7 / Version 0.2.4  |  Netzwerk + Pi + Handy-Terminal + MotorScope',60,131,21,'#a8c6e5');
   const ts=info&&info.tailscale||{},p=info&&info.pairing||{};
   let qrLink='',phase='',instruction='';
   if(!info){phase='DIENST NICHT ERREICHBAR';instruction='BMW AI Companion Agent aus deinem MGU Store installieren.';}
