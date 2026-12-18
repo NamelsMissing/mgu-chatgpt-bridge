@@ -16,7 +16,7 @@ const serviceReference=require('./service-reference');
 const telemetry=require('./telemetry');
 const ecuCatalog=require('./ecu-catalog');
 const {URL}=require('node:url');
-const SERVER_VERSION='0.18.0'; // Also embedded in server-rendered HTML for safe browser refresh.
+const SERVER_VERSION='0.19.0'; // Also embedded in server-rendered HTML for safe browser refresh.
 const loadEnv=(file)=>{if(!fs.existsSync(file))return;for(const line of fs.readFileSync(file,'utf8').split(/\r?\n/)){const m=/^([A-Z_]+)=(.*)$/.exec(line.trim());if(m&&!process.env[m[1]])process.env[m[1]]=m[2];}};
 loadEnv(path.join(__dirname,'.env'));
 const PORT=Number(process.env.PORT||8790), HOST=process.env.HOST||'127.0.0.1';
@@ -1427,13 +1427,20 @@ function recordMguStatus(s){
     stages:v.telemetry?.stages||{},
     // Nur Zustand und Puffergröße, keine Fahrtzeiten: M.poll liegt in state.json.
     recorder:v.recorder?{enabled:v.recorder.enabled,tripActive:!!v.recorder.trip,buffer:v.recorder.buffer,
-      idleEndMin:v.recorder.idleEndMin,bufferMb:v.recorder.bufferMb}:null,
+      idleEndMin:v.recorder.idleEndMin,bufferMb:v.recorder.bufferMb,consumption:consumptionDiagnosis(v.recorder)}:null,
     versions:{pi:SERVER_VERSION,agent:s.agentVersion||null,vehicleDataInstalled:s.vehicleDataInstalled||[],
       vehicleDataRunning:v.source?.match(/^Vehicle Data ([0-9.]+)$/)?.[1]||null},
     transfer:{snapshotAt:v.telemetry?.snapshotAt||v.writtenAt||null,
       agentForwardedAt:v.telemetry?.forwardedAt||null,piReceivedAt:now(),piPersistedAt:now()},
     lastData:v.status==='ok'&&v.writtenAt&&v.appState!=='stale'?v.writtenAt:M.poll.lastData||null};
   try{save();}catch(e){M.poll.transfer.piPersistedAt=null;throw e;}
+}
+// Ob der Bordcomputer-Verbrauch auf der MGU ankommt und warum er verworfen wird (nur Zähler und Grund).
+function consumptionDiagnosis(rec){
+  const c=rec?.signals?.consumption;
+  if(!c||typeof c!=='object')return {seen:false};
+  const str=x=>typeof x==='string'?x.slice(0,40):Number.isFinite(x)?String(x):null;
+  return {seen:true,valid:Number.isFinite(c.valid)?c.valid:0,invalid:Number.isFinite(c.invalid)?c.invalid:0,lastReason:str(c.lastReason),lastUnit:str(c.lastUnit)};
 }
 function recordMguFailure(e){
   const at=now();
@@ -1511,8 +1518,9 @@ async function telemetryView(){
   const profile=st.vehicle?.maintenance?.profile;
   const vehicleLabel=st.telemetry.settings.vehicleName||(profile==='g21-diesel'||profile==='legacy-plan'?'BMW 3er Touring (G21) Diesel':'BMW');
   return {settings:st.telemetry.settings,limits:telemetry.LIMITS,categories:telemetry.CATEGORIES,vehicleLabel,
-    status:{...TS,lastMaintainAt:TS.lastMaintainAt?new Date(TS.lastMaintainAt).toISOString():null},
-    mgu:rec,database:{bytes:telemetryDb.size(),...stats}};
+    // Der Fahrtzustand der MGU gilt nur, solange sie erreichbar ist: abgeschaltet meldet sie nichts mehr.
+    status:{...TS,state:!M.poll.ok&&TS.state==='idle'?'mgu_offline':TS.state,lastMaintainAt:TS.lastMaintainAt?new Date(TS.lastMaintainAt).toISOString():null},
+    mgu:rec&&!M.poll.ok?{...rec,tripActive:false,offline:true}:rec,database:{bytes:telemetryDb.size(),...stats}};
 }
 function publishDiagnosticStatus(){
   diagnosticPublisher.tick(M.poll,diagnosticLog,SERVER_VERSION).catch(()=>{});
@@ -1572,6 +1580,55 @@ async function fetchMguFile(p,kind,direct=false){
   st.files[id]={id,name,bytes:data.length,source:'MGU: '+target,mguPath:target,sha256:sha,kind:kind==='log'?'log':'mgu',at:now()};
   save();audit(kind==='log'?'log_saved':'file_fetched',target);
   return {file:st.files[id],duplicate:false};
+}
+function markSavedLog(file){
+  const rec=registerFoundLog(file.mguPath,'manual',file.bytes)||Object.values(st.logLibrary.found).find(r=>r.path===file.mguPath);
+  if(rec){rec.status='saved';rec.fileId=file.id;rec.savedAt=now();}
+  save();
+}
+const MGU_LOG_FOLDER_MAX=100,MGU_LOG_FOLDER_BYTES=256*1024*1024,MGU_UPLOAD_SSH_MAX=16*1024*1024,MGU_UPLOAD_AGENT_MAX=2*1024*1024,MGU_DELETE_WAIT_MS=10000;
+const deleteTickets=new Map();
+const shellQuote=v=>"'"+String(v).replace(/'/g,"'\\''")+"'";
+async function mguList(target){
+  if(ssh.configured())return ssh.browse({path:target,offset:0,term:'',recursive:false});
+  return await(await mguRequest('POST','/v1/files/list',{path:target})).json();
+}
+function mguFileName(n){
+  if(typeof n!=='string'||!n||n.length>255||n==='.'||n==='..'||/[\/\u0000-\u001f]/.test(n))throw Error('Ungültiger Dateiname');
+  return n;
+}
+// Schreiben und Löschen nur unterhalb echter Ordner: nie das Wurzelverzeichnis, Systemordner selbst oder virtuelle Dateisysteme.
+function guardMguWrite(target,kind){
+  const parts=target.split('/').filter(Boolean);
+  if(/^\/(?:proc|sys|dev)(?:\/|$)/.test(target)&&!/^\/dev\/shm\/./.test(target))throw Error('Virtuelle Dateisysteme (/proc, /sys, /dev) sind gesperrt');
+  if(parts.length<2)throw Error('Direkt unter / wird nichts geschrieben oder gelöscht');
+  if(kind==='directory'&&parts.length<3)throw Error('Ganze Systemordner wie '+target+' werden nicht gelöscht');
+  return target;
+}
+async function writeMguFile(target,data,overwrite){
+  if(ssh.configured()&&ssh.writeFile)return ssh.writeFile(target,data,overwrite);
+  // Über den Companion Agent: in Stücken base64 in eine temporäre Datei, dann umbenennen.
+  const tmp=path.posix.join(path.posix.dirname(target),'.'+path.posix.basename(target).slice(0,200)+'.upload-'+uid().slice(0,8));
+  const qt=shellQuote(target),qtmp=shellQuote(tmp);
+  const probe=await mguShell('[ -d '+shellQuote(path.posix.dirname(target))+' ] || { echo NODIR; exit 3; }; '+(overwrite?'':'[ -e '+qt+' ] && { echo EXISTS; exit 4; }; ')+
+    ': > '+qtmp+' || exit 5; if command -v base64 >/dev/null 2>&1; then echo b64; else echo node; fi',30);
+  if(probe.exitCode===3)throw Error('Zielordner existiert nicht');
+  if(probe.exitCode===4)throw Object.assign(Error('Datei existiert schon'),{status:409});
+  if(probe.exitCode!==0)throw Object.assign(Error('Zielordner nicht beschreibbar'),{status:502});
+  const tool=String(probe.stdout).includes('b64')?'b64':'node';
+  try{
+    const chunk=10500;
+    for(let i=0;i<data.length;i+=chunk){
+      const b=data.subarray(i,i+chunk).toString('base64');
+      const cmd=tool==='b64'?"printf '%s' '"+b+"' | base64 -d >> "+qtmp:
+        "node -e \"require('fs').appendFileSync(process.argv[1],Buffer.from(process.argv[2],'base64'))\" "+qtmp+" '"+b+"'";
+      const r=await mguShell(cmd,60);
+      if(r.exitCode!==0)throw Object.assign(Error('Übertragung zur MGU fehlgeschlagen'),{status:502});
+    }
+    const done=await mguShell('[ "$(wc -c < '+qtmp+' | tr -d \' \')" = "'+data.length+'" ] || exit 6; mv -f -- '+qtmp+' '+qt,30);
+    if(done.exitCode!==0)throw Object.assign(Error(done.exitCode===6?'Datei kam unvollständig an':'Umbenennen fehlgeschlagen'),{status:502});
+  }catch(e){await mguShell('rm -f -- '+qtmp,30).catch(()=>{});throw e;}
+  return {path:target,bytes:data.length,sha256:hash(data)};
 }
 function foundLogView(){return {auto:st.logLibrary.auto===true,found:Object.values(st.logLibrary.found).sort((a,b)=>String(b.foundAt).localeCompare(String(a.foundAt))).slice(0,300)};}
 function registerFoundLog(p,by,bytes,note){
@@ -2424,7 +2481,9 @@ function route(req,res){const url=new URL(req.url,'http://localhost');const p=ur
         if(favorite)favorite.name=name;
         else{
           if(st.mguFavorites.length>=100)return fail(res,409,'Höchstens 100 Favoriten');
-          st.mguFavorites.push({id:uid(),name,path:absoluteMguPath(d.path)});
+          const target=absoluteMguPath(d.path);
+          if(st.mguFavorites.some(f=>f.path===target))return fail(res,409,'Schon als Favorit gespeichert');
+          st.mguFavorites.push({id:uid(),name,path:target,kind:d.kind==='file'?'file':'directory'});
         }
       }
       save();return send(res,200,{favorites:st.mguFavorites});
@@ -2519,8 +2578,62 @@ function route(req,res){const url=new URL(req.url,'http://localhost');const p=ur
   if(req.method==='POST'&&p==='/api/v1/mgu/fetch'){
     const d=await body(req,8192),kind=d.kind==='log'?'log':'mgu';
     const {file,duplicate}=await fetchMguFile(d.path,kind,true);
-    if(kind==='log'){const rec=registerFoundLog(file.mguPath,'manual',file.bytes)||Object.values(st.logLibrary.found).find(r=>r.path===file.mguPath);if(rec){rec.status='saved';rec.fileId=file.id;rec.savedAt=now();}save();}
+    if(kind==='log')markSavedLog(file);
     return send(res,200,{file,duplicate});
+  }
+  // ----- Dokumenten-Browser: Ordnerinhalt zu den Logs, Hochladen, Löschen mit Wartezeit -----
+  if(req.method==='POST'&&p==='/api/v1/mgu/logs/add'){
+    const d=await body(req,8192),target=absoluteMguPath(d.path);
+    if(d.kind!=='directory'){
+      const {file,duplicate}=await fetchMguFile(target,'log',true);markSavedLog(file);
+      audit('log_added',target);
+      return send(res,200,{added:duplicate?0:1,duplicates:duplicate?1:0,failed:[],files:[file.id]});
+    }
+    const listing=await mguList(target);
+    const files=(listing.entries||[]).filter(e=>e.kind==='file'&&!String(e.name).includes('/')).sort((a,b)=>String(a.name).localeCompare(String(b.name)));
+    if(files.length>MGU_LOG_FOLDER_MAX)throw Error('Ordner enthält '+files.length+' Dateien, höchstens '+MGU_LOG_FOLDER_MAX+' auf einmal');
+    const total=files.reduce((sum,e)=>sum+(Number(e.bytes)||0),0);
+    if(total>MGU_LOG_FOLDER_BYTES)throw Error('Ordnerinhalt größer als '+(MGU_LOG_FOLDER_BYTES>>20)+' MiB');
+    const out={added:0,duplicates:0,failed:[],files:[]};
+    for(const e of files){
+      const full=path.posix.join(target,e.name);
+      try{const {file,duplicate}=await fetchMguFile(full,'log',true);markSavedLog(file);out.files.push(file.id);duplicate?out.duplicates++:out.added++;}
+      catch(err){out.failed.push({path:full,error:String(err.message||err).slice(0,160)});}
+    }
+    audit('log_folder_added',target+' ('+out.added+' neu, '+out.duplicates+' unverändert, '+out.failed.length+' fehlgeschlagen)');
+    return send(res,200,out);
+  }
+  if(req.method==='POST'&&p==='/api/v1/mgu/upload'){
+    const dir=absoluteMguPath(q.get('dir')),name=mguFileName(q.get('name'));
+    const target=path.posix.join(dir,name);guardMguWrite(target,'file');
+    if(target.length>1500)throw Error('Zielpfad zu lang');
+    const limit=ssh.configured()?MGU_UPLOAD_SSH_MAX:MGU_UPLOAD_AGENT_MAX;
+    const data=await readRaw(req,limit);
+    const result=await writeMguFile(target,data,q.get('overwrite')==='1');
+    audit('mgu_file_uploaded',target+' ('+data.length+' B)');
+    return send(res,201,result);
+  }
+  if(req.method==='POST'&&p==='/api/v1/mgu/delete/prepare'){
+    const d=await body(req,8192),target=absoluteMguPath(d.path),kind=d.kind==='directory'?'directory':'file';
+    guardMguWrite(target,kind);
+    for(const [id,t] of deleteTickets)if(t.expires<Date.now())deleteTickets.delete(id);
+    if(deleteTickets.size>=20)return fail(res,429,'Zu viele offene Löschanfragen');
+    const id=secret(),notBefore=Date.now()+MGU_DELETE_WAIT_MS;
+    deleteTickets.set(id,{target,kind,session:hash(token(req)),notBefore,expires:notBefore+120000});
+    return send(res,200,{ticket:id,path:target,kind,waitMs:MGU_DELETE_WAIT_MS,notBefore:new Date(notBefore).toISOString()});
+  }
+  if(req.method==='POST'&&p==='/api/v1/mgu/delete'){
+    const d=await body(req,4096),t=deleteTickets.get(String(d.ticket||''));
+    if(!t||t.session!==hash(token(req))||t.expires<Date.now())return fail(res,404,'Löschanfrage abgelaufen oder unbekannt');
+    if(Date.now()<t.notBefore)return fail(res,425,'Bitte die Wartezeit abwarten');
+    if(d.confirm!==true)return fail(res,400,'Löschen nicht bestätigt');
+    deleteTickets.delete(String(d.ticket));
+    const q1=shellQuote(t.target);
+    const r=await mguShell((t.kind==='directory'?'rm -rf -- ':'rm -f -- ')+q1+'; if [ -e '+q1+' ] || [ -L '+q1+' ]; then echo STILL_THERE; exit 1; fi',120);
+    if(r.exitCode!==0)throw Object.assign(Error('Löschen fehlgeschlagen: '+String(r.stderr||r.stdout||'Exit '+r.exitCode).trim().slice(0,200)),{status:502});
+    st.mguFavorites=st.mguFavorites.filter(f=>f.path!==t.target&&!f.path.startsWith(t.target+'/'));save();
+    audit('mgu_file_deleted',t.target+(t.kind==='directory'?' (Ordner)':''));
+    return send(res,200,{deleted:true,path:t.target,kind:t.kind});
   }
   // ----- Gefundene Logs -----
   if(req.method==='GET'&&p==='/api/v1/found-logs')return send(res,200,foundLogView());
@@ -2605,7 +2718,7 @@ function route(req,res){const url=new URL(req.url,'http://localhost');const p=ur
   return fail(res,404,'Unknown API route');
  }
  if(req.method==='GET'&&(p==='/'||p==='/pair'||p==='/index.html'||p==='/app.js'||p==='/style.css')){
-  const name=(p==='/'||p==='/pair')?'index.html':p.slice(1),file=path.join(__dirname,'public',name);if(!fs.existsSync(file))return fail(res,404,'Not found');res.writeHead(200,{'content-type':name.endsWith('.js')?'application/javascript':name.endsWith('.css')?'text/css':'text/html; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','content-security-policy':"default-src 'self'; connect-src 'self'; style-src 'self'; script-src 'self'; base-uri 'none'; frame-ancestors 'none'",'referrer-policy':'no-referrer'});
+  const name=(p==='/'||p==='/pair')?'index.html':p.slice(1),file=path.join(__dirname,'public',name);if(!fs.existsSync(file))return fail(res,404,'Not found');res.writeHead(200,{'content-type':name.endsWith('.js')?'application/javascript':name.endsWith('.css')?'text/css':'text/html; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','content-security-policy':"default-src 'self'; connect-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' blob:; media-src blob:; frame-src blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",'referrer-policy':'no-referrer'});
   if(name==='index.html'){
     const html=fs.readFileSync(file,'utf8').replace('</head>','<meta name="bmw-ai-version" content="'+SERVER_VERSION+'"></head>');
     return res.end(html);

@@ -132,7 +132,7 @@ test('synthetic drive: one trip from cold start to parking, start-stop and coast
     const events = [].concat.apply([], all.map((p) => p.events));
     assert.deepStrictEqual(events.map((e) => e.type), ['trip_start', 'trip_end'], 'one trip despite 6 town stops with the engine off');
     assert.strictEqual(events[0].at, T0, 'starts with readiness (warm-up idle included)');
-    assert.strictEqual(events[1].reason, 'parked');
+    assert.ok(events[1].reason === 'switched_off' || events[1].reason === 'parked', events[1].reason);
     assert.ok(events[1].at >= facts.end && events[1].at <= facts.end + 2000, 'ends when readiness ended, not when parking was confirmed');
     assert.strictEqual(events[0].odo, 143350);
     assert.strictEqual(events[1].trip, events[0].trip);
@@ -235,6 +235,38 @@ test('board-computer consumption: digits with decimal places, only in l/100 km',
     assert.strictEqual(T.decode(c, raw(63, 9, 'CONSUMPTION_KM')).reason, 'scale_invalid');
     assert.strictEqual(T.decode(c, raw(65535, 1, 'CONSUMPTION_KM')).reason, 'invalid_value');
     assert.strictEqual(T.decode(c, raw(1500, 1, 'CONSUMPTION_KM')).reason, 'out_of_range');
+    assert.strictEqual(T.decode(c, raw(63, 1, 'DEFAULT')).value, 6.3, 'factory unit of European cars is l/100 km');
+    assert.strictEqual(T.decode(c, raw(63, 1, 0)).value, 6.3);
+    assert.strictEqual(T.decode(c, raw(63, 1, 'CONSUMPTION_US')).unit, 'CONSUMPTION_US', 'rejected unit is reported');
+    // The Pi shows why the values are discarded.
+    const dir = tmp(), clock = { t: T0 };
+    const r = recorder(dir, clock);
+    r.ingest(IF.consumption || 'de.bmw.infotainment.resetlogic.ResetLogic', 'currentConsumption', raw(63, 1, 'CONSUMPTION_UK'));
+    assert.strictEqual(r.status().signals.consumption.lastReason, 'unit_unsupported');
+    assert.strictEqual(r.status().signals.consumption.lastUnit, 'CONSUMPTION_UK');
+});
+
+test('switched off: the trip ends with the condition at once, not after a confirmation the head unit may sleep through', () => {
+    const d = new T.TripDetector(Object.assign({}, T.DEFAULTS));
+    const cond = (name, t) => d.conditionSample({ valid: true, name: name }, t);
+    cond('FAHREN', T0);
+    d.speedSample(40, T0 + 1000); d.speedSample(40, T0 + 7000);
+    assert.ok(d.trip, 'trip started');
+    d.speedSample(0, T0 + 60000);
+    cond('WOHNEN', T0 + 61000);
+    assert.ok(d.trip, 'WOHNEN still needs the confirmation');
+    cond('FAHREN', T0 + 62000);
+    d.speedSample(0, T0 + 120000);
+    cond('FAHRBEREITSCHAFT_BEENDEN', T0 + 121000);
+    assert.strictEqual(d.trip, null);
+    const end = d.events.find((e) => e.type === 'trip_end');
+    assert.strictEqual(end.reason, 'switched_off');
+    // Not while still rolling.
+    const m = new T.TripDetector(Object.assign({}, T.DEFAULTS));
+    m.conditionSample({ valid: true, name: 'FAHREN' }, T0);
+    m.speedSample(40, T0 + 1000); m.speedSample(40, T0 + 7000);
+    m.conditionSample({ valid: true, name: 'FAHRBEREITSCHAFT_BEENDEN' }, T0 + 8000);
+    assert.ok(m.trip, 'rolling: no end yet');
 });
 
 test('engine running without moving (heating up, aux heating) is no trip', () => {

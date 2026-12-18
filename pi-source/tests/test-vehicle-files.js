@@ -29,6 +29,16 @@ const plusMonths=(iso,m)=>{const [y,mo,d]=iso.split('-').map(Number);const t=new
   }
   if(req.url==='/v1/files/read'){if(!files[b.path])return json(400,{error:'missing'});res.writeHead(200,{'content-type':'application/octet-stream'});return res.end(files[b.path]);}
   if(req.url==='/v1/shell'){
+   const c=b.command||'',dirs=new Set(Object.keys(files).map(f=>path.posix.dirname(f)));
+   // Dokumenten-Browser: Hochladen in Stücken und Löschen, wie die echte Shell sie bekommt.
+   let u=/^\[ -d '([^']+)' \] \|\| \{ echo NODIR; exit 3; \}; (?:\[ -e '([^']+)' \] && \{ echo EXISTS; exit 4; \}; )?: > '([^']+)'/.exec(c);
+   if(u){if(!dirs.has(u[1]))return json(200,{stdout:'NODIR\n',exitCode:3});if(u[2]&&files[u[2]]!==undefined)return json(200,{stdout:'EXISTS\n',exitCode:4});files[u[3]]='';return json(200,{stdout:'b64\n',exitCode:0});}
+   u=/^printf '%s' '([A-Za-z0-9+\/=]*)' \| base64 -d >> '([^']+)'$/.exec(c);
+   if(u){files[u[2]]+=Buffer.from(u[1],'base64').toString('latin1');return json(200,{stdout:'',exitCode:0});}
+   u=/wc -c < '([^']+)'.*= "(\d+)" \] \|\| exit 6; mv -f -- '([^']+)' '([^']+)'$/.exec(c);
+   if(u){if(files[u[1]].length!==Number(u[2]))return json(200,{exitCode:6});files[u[4]]=files[u[1]];delete files[u[3]];return json(200,{stdout:'',exitCode:0});}
+   u=/^rm -(rf|f) -- '([^']+)'/.exec(c);
+   if(u){for(const f of Object.keys(files))if(f===u[2]||(u[1]==='rf'&&f.startsWith(u[2]+'/')))delete files[f];return json(200,{stdout:'',exitCode:0});}
    const m=/^find '?([^' ]+)'? (?:-xdev )?(?:-maxdepth \d+ )?-iname '\*([^']+)\*'/.exec(b.command||'');if(!m)return json(400,{error:'bad'});
    return json(200,{stdout:Object.keys(files).filter(f=>f.startsWith(m[1])&&f.toLowerCase().includes(m[2].toLowerCase())).join('\n')+'\n',exitCode:0});
   }
@@ -161,9 +171,47 @@ const plusMonths=(iso,m)=>{const [y,mo,d]=iso.split('-').map(Number);const t=new
   const ign=found.found.find(f=>f.path==='/var/log/oap/app.log.1');
   assert.equal((await api('POST','/found-logs/'+ign.id+'/ignore')).data.found.find(f=>f.id===ign.id).status,'ignored');
 
+  // ----- Dokumenten-Browser -----
+  // Ordnerinhalt zu den Logs (nur Dateien, keine Unterordner).
+  r=await api('POST','/mgu/logs/add',{path:'/usr/lib/oap-mainapp',kind:'directory'});
+  assert.equal(r.status,200);assert.equal(r.data.added,1);assert.deepEqual(r.data.failed,[]);
+  assert.ok((await api('GET','/files')).data.files.some(f=>f.mguPath==='/usr/lib/oap-mainapp/dsp.conf'&&f.kind==='log'),'folder content lands in the logs');
+  r=await api('POST','/mgu/logs/add',{path:'/usr/lib/oap-mainapp/dsp.conf',kind:'file'});
+  assert.equal(r.data.duplicates,1,'unchanged file is not stored twice');
+  // Favoriten für Dateien und Ordner.
+  let fav=(await api('POST','/mgu/favorites',{name:'dsp',path:'/usr/lib/oap-mainapp/dsp.conf',kind:'file'})).data.favorites;
+  assert.equal(fav.find(f=>f.name==='dsp').kind,'file');
+  assert.equal((await api('POST','/mgu/favorites',{name:'nochmal',path:'/usr/lib/oap-mainapp/dsp.conf',kind:'file'})).status,409);
+  // Hochladen in einen Ordner der MGU (über den Agenten in base64-Stücken).
+  const payload=Buffer.from(Array.from({length:25000},(_,i)=>i%251));
+  const up=async(q,body)=>{const x=await fetch(base+'/api/v1/mgu/upload?'+q,{method:'POST',headers:{authorization:owner.authorization},body});return {status:x.status,data:await x.json()};};
+  r=await up('dir=%2Fusr%2Flib%2Foap-mainapp&name=new.bin',payload);
+  assert.equal(r.status,201,JSON.stringify(r.data));assert.equal(r.data.bytes,payload.length);
+  assert.equal(Buffer.from(files['/usr/lib/oap-mainapp/new.bin'],'latin1').equals(payload),true,'bytes arrive unchanged in three chunks');
+  assert.ok(!Object.keys(files).some(f=>f.includes('.upload-')),'temporary file renamed');
+  assert.equal((await up('dir=%2Fusr%2Flib%2Foap-mainapp&name=new.bin',payload)).status,409,'no silent overwrite');
+  assert.equal((await up('dir=%2Fusr%2Flib%2Foap-mainapp&name=new.bin&overwrite=1',Buffer.from('x'))).status,201);
+  assert.equal(files['/usr/lib/oap-mainapp/new.bin'],'x');
+  assert.equal((await up('dir=%2Fusr%2Flib%2Foap-mainapp&name=..%2Fevil',Buffer.from('x'))).status,400,'no path in the name');
+  assert.equal((await up('dir=%2Fproc&name=x',Buffer.from('x'))).status,400,'virtual file systems are blocked');
+  assert.equal((await up('dir=%2Fnowhere%2Fdir&name=x',Buffer.from('x'))).status,400,'missing folder');
+  // Löschen: Systemordner gesperrt, erst nach 10 s Wartezeit und mit Bestätigung.
+  assert.equal((await api('POST','/mgu/delete/prepare',{path:'/usr/lib',kind:'directory'})).status,400);
+  assert.equal((await api('POST','/mgu/delete/prepare',{path:'/etc',kind:'file'})).status,400);
+  const ticket=(await api('POST','/mgu/delete/prepare',{path:'/usr/lib/oap-mainapp/dsp.conf',kind:'file'})).data;
+  assert.equal(ticket.waitMs,10000);
+  assert.equal((await api('POST','/mgu/delete',{ticket:ticket.ticket,confirm:true})).status,425,'too early');
+  assert.ok(files['/usr/lib/oap-mainapp/dsp.conf']!==undefined);
+  await new Promise(r=>setTimeout(r,10100));
+  assert.equal((await api('POST','/mgu/delete',{ticket:ticket.ticket})).status,400,'second confirmation missing');
+  r=await api('POST','/mgu/delete',{ticket:ticket.ticket,confirm:true});
+  assert.equal(r.status,200);assert.equal(files['/usr/lib/oap-mainapp/dsp.conf'],undefined);
+  assert.ok(!(await api('GET','/mgu/favorites')).data.favorites.some(f=>f.path==='/usr/lib/oap-mainapp/dsp.conf'),'favourite of a deleted file goes');
+  assert.equal((await api('POST','/mgu/delete',{ticket:ticket.ticket,confirm:true})).status,404,'a ticket works once');
+
   // ----- Oberfläche -----
   const html=fs.readFileSync(path.join(__dirname,'../public/index.html'),'utf8'),js=fs.readFileSync(path.join(__dirname,'../public/app.js'),'utf8');
-  for(const id of ['vehicle','bmwNextService','maintenanceSettings','toggleServiceHistory','mileageKm','addMileage','dueList','serviceForm','serviceEntries','itemForm','mguRoots','mguListing','mguSearchTerm','foundLogs','foundLogsAuto','libraryList','librarySearch'])
+  for(const id of ['vehicle','bmwNextService','maintenanceSettings','toggleServiceHistory','mileageKm','addMileage','dueList','serviceForm','serviceEntries','itemForm','mguRoots','mguListing','mguSearchTerm','foundLogs','foundLogsAuto','libraryList','librarySearch','mguUpload','mguFolderLogs','mguFolderFavorite','docViewer','docViewerBody'])
    assert.match(html,new RegExp('id="'+id+'"'),'Missing UI element: '+id);
   assert.match(html,/<section id="diag"[\s\S]*?id="vehicleTelemetry"[\s\S]*?<\/section>/);
   assert.match(js,/\/vehicle\/entries/);assert.match(js,/\/mgu\/browse/);assert.match(js,/\/found-logs/);

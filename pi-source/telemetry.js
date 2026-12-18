@@ -224,6 +224,34 @@ def close(vid, tid, cfg):
     t = trip_row(db.execute("SELECT " + TRIP_COLS + " FROM trips WHERE id=? AND vehicle_id=?", (tid, vid)).fetchone())
     db.execute("UPDATE trips SET summary=?, summary_at=? WHERE id=?", (json.dumps(summarize(vid, t, cfg)), int(time.time()*1000), tid))
 
+def auto_close(vid, cfg):
+    """Close open trips the MGU never ended (the head unit went to sleep before it sent the trip end).
+    A trip closes at its last data once a newer trip exists or no data came for the idle time plus 5 min.
+    end_reason 'no_data' marks it: later packets of the same trip open it again, a real trip end replaces it."""
+    now = int(time.time()*1000)
+    limit = max(STALE_OPEN_MS, int(cfg.get("idleEndMin") or 10) * 60000 + 5 * 60000)
+    for tid, start in db.execute("SELECT id, start_ts FROM trips WHERE vehicle_id=? AND status='open' ORDER BY start_ts", (vid,)).fetchall():
+        nxt = db.execute("SELECT MIN(start_ts) FROM trips WHERE vehicle_id=? AND start_ts>? AND id<>?", (vid, start, tid)).fetchone()[0]
+        bound = nxt if nxt is not None else 9e15
+        last = db.execute("SELECT MAX(ts + duration_ms) FROM samples WHERE vehicle_id=? AND ts>=? AND ts<?", (vid, start, bound)).fetchone()[0]
+        ev = db.execute("SELECT MAX(ts) FROM events WHERE vehicle_id=? AND trip_id=?", (vid, tid)).fetchone()[0]
+        last = int(max(last or start, ev or start, start))
+        if nxt is not None: last = min(last, int(nxt))
+        elif now - last < limit: continue
+        odo = db.execute("""SELECT last FROM samples WHERE vehicle_id=? AND signal_id='odometer' AND ts>=? AND ts<=?
+            ORDER BY ts DESC LIMIT 1""", (vid, start, last)).fetchone()
+        db.execute("UPDATE trips SET end_ts=?, end_km=?, end_reason='no_data', status='closed' WHERE id=?",
+                   (last, int(odo[0]) if odo else None, tid))
+        close(vid, tid, cfg)
+
+def reopen(vid, tid):
+    """A packet recorded while this trip was still running arrived after the trip was closed for lack of data."""
+    row = db.execute("SELECT status, end_reason FROM trips WHERE id=? AND vehicle_id=?", (tid, vid)).fetchone()
+    if row and row[0] == "closed" and row[1] == "no_data":
+        db.execute("UPDATE trips SET end_ts=NULL, end_km=NULL, end_reason=NULL, status='open' WHERE id=?", (tid,))
+        return True
+    return False
+
 out = {}
 with db:
     sync_signals(req["catalog"])
@@ -240,6 +268,8 @@ with db:
             if db.execute("SELECT 1 FROM packets WHERE packet_id=?", (pid,)).fetchone():
                 duplicate.append(pid); continue
             bad = 0
+            meta = p.get("meta") if isinstance(p.get("meta"), dict) else {}
+            if isinstance(meta.get("trip"), str) and len(meta["trip"]) <= 40: reopen(vid, meta["trip"])
             plausible = 1 if p.get("clockPlausible") is True else 0
             for r in p.get("rows") or []:
                 ok = isinstance(r, list) and len(r) == 8 and r[0] in known and all(finite(x) for x in r[1:8])
@@ -260,7 +290,8 @@ with db:
                 at, tid, odo = int(e["at"]), e["trip"], e.get("odo") if finite(e.get("odo")) else None
                 db.execute("INSERT INTO events VALUES(?,?,?,?,?,?,?)", (pid, i, vid, at, str(e.get("type"))[:20], tid, json.dumps(e)))
                 row = db.execute("SELECT status FROM trips WHERE id=? AND vehicle_id=?", (tid, vid)).fetchone()
-                if e.get("type") in ("trip_start", "trip_resume") and not row:
+                if e.get("type") == "trip_resume" and row and reopen(vid, tid): pass
+                elif e.get("type") in ("trip_start", "trip_resume") and not row:
                     db.execute("INSERT INTO trips(id,vehicle_id,start_ts,start_km,start_reason,status,partial) VALUES(?,?,?,?,?,?,?)",
                                (tid, vid, at, odo, e.get("reason") or e["type"], "open", 0 if e["type"] == "trip_start" else 1))
                 elif e.get("type") == "trip_end":
@@ -276,9 +307,11 @@ with db:
             rejected += bad
             stored.append(pid)
         for tid in closed: close(vid, tid, cfg)
+        auto_close(vid, cfg)
         out = {"stored": stored, "duplicate": duplicate, "rejected": rejected, "closed": sorted(closed)}
     elif op == "trips":
         vid = vehicle(req["vehicle"], False)
+        if vid: auto_close(vid, cfg)
         rows = [] if vid is None else db.execute("SELECT " + TRIP_COLS + " FROM trips WHERE vehicle_id=? AND start_ts<? ORDER BY start_ts DESC LIMIT ?",
                                                  (vid, int(req.get("before") or 9e15), int(req.get("limit") or 50))).fetchall()
         out = {"trips": [trip_row(r) for r in rows]}
@@ -289,6 +322,7 @@ with db:
                 db.execute("UPDATE trips SET summary=?, summary_at=? WHERE id=?", (json.dumps(t["summary"]), int(time.time()*1000), t["id"]))
     elif op == "trip":
         vid = vehicle(req["vehicle"], False)
+        if vid: auto_close(vid, cfg)
         r = vid and db.execute("SELECT " + TRIP_COLS + " FROM trips WHERE id=? AND vehicle_id=?", (req["id"], vid)).fetchone()
         if not r: out = {"trip": None}
         else:
@@ -337,6 +371,7 @@ with db:
             out["series"][sid] = {"source": source, "points": [[r[0], r[1], round(r[2], 4), r[3], r[4]] for r in rows]}
     elif op == "overview":
         vid = vehicle(req["vehicle"], False)
+        if vid: auto_close(vid, cfg)
         rows = [] if vid is None else db.execute("SELECT " + TRIP_COLS + " FROM trips WHERE vehicle_id=? AND start_ts>=? AND start_ts<? ORDER BY start_ts",
                                                  (vid, int(req["from"]), int(req["to"]))).fetchall()
         trips = []

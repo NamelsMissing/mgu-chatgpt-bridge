@@ -233,4 +233,28 @@ async function readSmall(target,limit){
   sink.end();
   return Buffer.concat(chunks);
 }
-module.exports={configured,execute,runCommand,browse,download,readSmall};
+// Upload: the data travels inside the program on stdin; temporary file next to the target, then rename.
+function remoteWrite(request,data){
+  const fs=require('fs'),path=require('path');
+  function send(x){process.stdout.write(JSON.stringify(x)+'\n');}
+  const tmp=path.join(path.dirname(request.path),'.'+path.basename(request.path).slice(0,200)+'.upload-'+process.pid);
+  try{
+    if(!fs.statSync(path.dirname(request.path)).isDirectory())throw new Error('Zielordner existiert nicht');
+    if(!request.overwrite&&fs.existsSync(request.path)){send({error:'EXISTS'});return;}
+    const buffer=Buffer.from(data,'base64');
+    fs.writeFileSync(tmp,buffer,{flag:'wx',mode:420});
+    if(fs.statSync(tmp).size!==buffer.length)throw new Error('Datei kam unvollständig an');
+    fs.renameSync(tmp,request.path);
+    send({ok:true,bytes:buffer.length});
+  }catch(e){try{fs.unlinkSync(tmp);}catch(ignored){}send({error:e.code||e.message});}
+}
+async function writeFile(target,data,overwrite){
+  const program='('+remoteWrite.toString()+')('+JSON.stringify({path:target,overwrite:!!overwrite})+','+JSON.stringify(data.toString('base64'))+');\n';
+  const result=await execute('/usr/bin/node -',program);
+  let answer;
+  try{answer=JSON.parse(String(result.stdout).trim().split('\n').pop());}catch(e){answer=null;}
+  if(answer?.error==='EXISTS')throw Object.assign(Error('Datei existiert schon'),{status:409});
+  if(!answer?.ok)throw Object.assign(Error('Hochladen per SSH fehlgeschlagen'+(answer?.error?': '+answer.error:'')),{status:502});
+  return {path:target,bytes:answer.bytes,sha256:require('node:crypto').createHash('sha256').update(data).digest('hex')};
+}
+module.exports={configured,execute,runCommand,browse,download,readSmall,writeFile};

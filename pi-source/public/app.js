@@ -271,6 +271,39 @@ const english={
   "Technische Details": "Technical details",
   "Installiert werden nur signierte Pakete. Vorher entsteht ein Backup, bei fehlgeschlagenem Health-Test folgt ein Rollback. Anmeldedaten, Chats und Kopplung bleiben.": "Only signed packages are installed. A backup is created first. A failed health check triggers rollback. Credentials, chats and pairing are preserved.",
   "Noch nicht abgefragt": "Not checked yet",
+  "Dokumenten-Browser (MGU)": "Document browser (MGU)",
+  "Öffnen zeigt Texte, Logs, JSON, CSV, Bilder, PDFs, Audio und Video direkt an. ☆ speichert Dateien und Ordner als Favorit, „Zu Logs“ holt Dateien oder den Inhalt eines Ordners in die Bibliothek. Löschen fragt zweimal nach und wartet 10 Sekunden.": "Open shows text, logs, JSON, CSV, images, PDFs, audio and video directly. ☆ saves files and folders as favourites, “Add to logs” copies files or a folder's contents to the library. Delete asks twice and waits 10 seconds.",
+  "☆ Ordner als Favorit": "☆ Folder as favourite",
+  "Ordnerinhalt zu Logs": "Add folder contents to logs",
+  "In diesen Ordner hochladen": "Upload to this folder",
+  "Vorhandene Datei ersetzen": "Replace existing file",
+  "Hochladen": "Upload",
+  "Über SSH bis 16 MiB, über den Companion Agent bis 2 MiB.": "Up to 16 MiB over SSH, up to 2 MiB through the Companion Agent.",
+  "Inhalt zu Logs": "Contents to logs",
+  "Zu Logs": "Add to logs",
+  "Favorit entfernen": "Remove favourite",
+  "Als Favorit speichern": "Save as favourite",
+  "Favorit entfernt.": "Favourite removed.",
+  "Als Favorit gespeichert.": "Saved as favourite.",
+  "Dateien zu den Logs hinzugefügt": "files added to the logs",
+  "unverändert": "unchanged",
+  "Schon in den Logs, unverändert.": "Already in the logs, unchanged.",
+  "Zu den Logs hinzugefügt.": "Added to the logs.",
+  "Ordner „": "Folder “",
+  "“ mit allem Inhalt": "” with all its contents",
+  "Datei „": "File “",
+  "endgültig von der MGU löschen? Es gibt keinen Papierkorb.": "permanently from the MGU? There is no recycle bin.",
+  "Endgültig löschen": "Delete permanently",
+  "Gelöscht:": "Deleted:",
+  "Zuerst einen Ordner öffnen.": "Open a folder first.",
+  "Hochgeladen nach": "Uploaded to",
+  "Zu groß für die Vorschau (über 32 MiB). Bitte herunterladen.": "Too large for the preview (over 32 MiB). Please download it.",
+  "· entpackt": "· unpacked",
+  "Binärdatei: die ersten 64 KB als Hex-Ansicht.": "Binary file: the first 64 KB as a hex view.",
+  "Nur die ersten 2 MB angezeigt. Für alles bitte herunterladen.": "Only the first 2 MB are shown. Download for the full file.",
+  "Datei wird noch geladen.": "File is still loading.",
+  "MGU aus": "MGU off",
+  "MGU nicht erreichbar (Fahrzeug aus)": "MGU not reachable (vehicle off)",
   "Update-ZIP von Hand installieren": "Install ZIP update manually",
   "ZIP prüfen & hochladen": "Check and upload ZIP",
   "Diese Installation muss ausdrücklich bestätigt werden:": "This installation requires explicit confirmation:",
@@ -784,6 +817,15 @@ const english={
   "Uhrzeit": "Time",
   "Monat": "Month",
   "Noch keine Verbrauchswerte": "No consumption data yet",
+  "· der Bordcomputer hat der MGU noch keinen Momentanverbrauch gemeldet": "· the on-board computer has not sent a current consumption to the MGU yet",
+  "· die MGU empfängt Verbrauchswerte (": "· the MGU receives consumption values (",
+  "gültig), sie erscheinen nach der nächsten Fahrt": "valid), they appear after the next trip",
+  "Einheit nicht l/100 km": "unit is not l/100 km",
+  "ungültige Nachkommastellen": "invalid decimal places",
+  "Wert ungültig": "invalid value",
+  "außerhalb 0–99,9 l/100 km": "outside 0–99.9 l/100 km",
+  "unbekanntes Format": "unknown format",
+  "Meldungen verworfen:": "messages discarded:",
   "über 130 km/h": "above 130 km/h",
   "Noch keine Fahrt aufgezeichnet.": "No trips recorded yet.",
   "· Temperaturen in °C · Getriebeöl vorläufig skaliert": "· temperatures in °C · transmission oil scaling provisional",
@@ -819,6 +861,7 @@ const english={
   "Noch keine Fahrten aufgezeichnet. Die erste Fahrt erscheint, sobald Vehicle Data und der Companion Agent laufen und das Auto gefahren ist.": "No trips recorded yet. Trips appear after driving with Vehicle Data and Companion Agent running.",
   "Öl max.": "Max. oil",
   "Ende ausstehend": "End pending",
+  "· Ende aus den letzten Daten (die MGU hat beim Abstellen kein Fahrtende mehr gemeldet)": "· end taken from the last data (the MGU sent no trip end when the car was switched off)",
   "Letzte Fahrt (außerhalb des Zeitraums) · Temperaturen in °C": "Last trip (outside selected period) · temperatures in °C",
   "Statistiken nicht verfügbar:": "Statistics unavailable:",
   "· läuft noch": "· still running",
@@ -1956,10 +1999,151 @@ function mguFileRow(fullPath,entry){
   };
   const save=txt('button',tr('Auf Pi speichern'),'textbutton');
   save.onclick=()=>fetchFromMgu(fullPath,isLogName(name)||fullPath.startsWith('/var/log/')?'log':'mgu',save);
+  const view=txt('button',tr('Öffnen'),'linkbutton');
+  view.onclick=()=>openViewer({name:fullPath.split('/').pop(),path:fullPath,bytes:entry.bytes,url:'/api/v1/mgu/download?path='+encodeURIComponent(fullPath)});
+  row.insertBefore(view,info.nextSibling);
   row.append(dl,save);
+ }
+ if(entry.kind==='file'||entry.kind==='directory'){
+  const isDir=entry.kind==='directory';
+  const logs=txt('button',isDir?tr('Inhalt zu Logs'):tr('Zu Logs'),'textbutton');
+  logs.onclick=()=>addToLogs(fullPath,isDir?'directory':'file',logs);
+  const fav=favoriteFor(fullPath),star=txt('button',fav?'★':'☆','textbutton'+(fav?' fav-on':''));
+  star.title=fav?tr('Favorit entfernen'):tr('Als Favorit speichern');star.setAttribute('aria-label',star.title);
+  star.onclick=()=>toggleFavorite(fullPath,isDir?'directory':'file');
+  const del=txt('button',tr('Löschen'),'textbutton');
+  del.onclick=()=>askDelete(row,fullPath,isDir?'directory':'file',del);
+  row.append(logs,star,del);
  }
  return row;
 }
+// ----- Dokumenten-Browser: Favoriten, Logs, Hochladen, Löschen, Viewer -----
+const favoriteFor=p=>mguFavorites.find(f=>f.path===p);
+async function toggleFavorite(p,kind){
+ const f=favoriteFor(p);
+ try{
+  showFavorites(f?await api('/mgu/favorites','DELETE',{id:f.id}):await api('/mgu/favorites','POST',{name:p.split('/').pop()||p,path:p,kind}));
+  notice(f?tr('Favorit entfernt.'):tr('Als Favorit gespeichert.'));renderMguListing();
+ }catch(e){notice(e.message);}
+}
+async function addToLogs(p,kind,button){
+ if(button)button.disabled=true;
+ try{
+  const d=await api('/mgu/logs/add','POST',{path:p,kind});
+  notice(kind==='directory'?d.added+tr(' Dateien zu den Logs hinzugefügt')+(d.duplicates?', '+d.duplicates+tr(' unverändert'):'')+(d.failed.length?', '+d.failed.length+tr(' fehlgeschlagen'):'')+'.':
+    d.duplicates?tr('Schon in den Logs, unverändert.'):tr('Zu den Logs hinzugefügt.'));
+  refreshFiles();refreshFoundLogs();
+ }catch(e){notice(e.message);}
+ finally{if(button)button.disabled=false;}
+}
+// Doppelte Bestätigung: erst „Löschen“, dann nach 10 Sekunden Wartezeit „Endgültig löschen“. Der Pi prüft die Wartezeit ebenfalls.
+async function askDelete(row,p,kind,button){
+ if(row.querySelector('.delete-confirm'))return;
+ button.disabled=true;
+ let ticket;
+ try{ticket=await api('/mgu/delete/prepare','POST',{path:p,kind});}catch(e){button.disabled=false;return notice(e.message);}
+ const box=txt('div','','delete-confirm');
+ box.appendChild(txt('p',(kind==='directory'?tr('Ordner „')+p+tr('“ mit allem Inhalt'):tr('Datei „')+p+'“')+tr(' endgültig von der MGU löschen? Es gibt keinen Papierkorb.'),'hint'));
+ const go=txt('button','','danger'),cancel=txt('button',tr('Abbrechen'),'secondary');
+ go.disabled=true;box.append(go,cancel);row.appendChild(box);
+ const until=Date.now()+ticket.waitMs;
+ const tick=()=>{const left=Math.ceil((until-Date.now())/1000);if(left>0){go.textContent=tr('Endgültig löschen')+' ('+left+')';return;}clearInterval(timer);go.textContent=tr('Endgültig löschen');go.disabled=false;};
+ const timer=setInterval(tick,250);tick();
+ const close=()=>{clearInterval(timer);box.remove();button.disabled=false;};
+ cancel.onclick=close;
+ go.onclick=async()=>{
+  go.disabled=true;
+  try{await api('/mgu/delete','POST',{ticket:ticket.ticket,confirm:true});notice(tr('Gelöscht: ')+p);close();showFavorites(await api('/mgu/favorites'));browseMgu(mguCurrent||'/');}
+  catch(e){notice(e.message);close();}
+ };
+}
+$('mguFolderFavorite').onclick=()=>{if(!mguCurrent)return notice(tr('Zuerst einen Ordner öffnen.'));toggleFavorite(mguCurrent,'directory');};
+$('mguFolderLogs').onclick=()=>{if(!mguCurrent)return notice(tr('Zuerst einen Ordner öffnen.'));addToLogs(mguCurrent,'directory',$('mguFolderLogs'));};
+$('mguUpload').onclick=async()=>{
+ const f=$('mguUploadFile').files[0],b=$('mguUpload');
+ if(!f)return notice(tr('Datei auswählen'));
+ if(!mguCurrent)return notice(tr('Zuerst einen Ordner öffnen.'));
+ b.disabled=true;
+ try{
+  const r=await fetch('/api/v1/mgu/upload?dir='+encodeURIComponent(mguCurrent)+'&name='+encodeURIComponent(f.name)+($('mguUploadOverwrite').checked?'&overwrite=1':''),
+   {method:'POST',headers:authHeaders(),body:f,signal:AbortSignal.timeout(600000)});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok)throw Error(d.error||'Upload HTTP '+r.status);
+  notice(tr('Hochgeladen nach ')+d.path);$('mguUploadFile').value='';browseMgu(mguCurrent);
+ }catch(e){notice(e.message);}
+ finally{b.disabled=false;}
+};
+// Viewer für gängige Dateitypen. Inhalte werden nur als Text, Bild, Medium oder PDF angezeigt, nie als Seite ausgeführt.
+const VIEW_TEXT=/\.(txt|log|logs|out|err|trace|md|ini|conf|cfg|config|properties|sh|bash|py|js|mjs|ts|json|xml|html?|css|csv|tsv|yaml|yml|toml|c|h|cpp|hpp|java|kt|sql|service|rules|list|pem|crt|env|plist|srt|vtt|lst)(?:\.\d+)?$/i;
+const VIEW_IMAGE={png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp',bmp:'image/bmp',ico:'image/x-icon',svg:'image/svg+xml',avif:'image/avif'};
+const VIEW_AUDIO={mp3:'audio/mpeg',wav:'audio/wav',ogg:'audio/ogg',oga:'audio/ogg',m4a:'audio/mp4',aac:'audio/aac',flac:'audio/flac',opus:'audio/ogg'};
+const VIEW_VIDEO={mp4:'video/mp4',m4v:'video/mp4',webm:'video/webm',mov:'video/quicktime',ogv:'video/ogg'};
+const VIEW_MAX=32*1024*1024,TEXT_MAX=2*1024*1024;
+let viewerBlob=null,viewerName='',viewerUrl=null;
+function viewerReset(){if(viewerUrl){URL.revokeObjectURL(viewerUrl);viewerUrl=null;}$('docViewerBody').replaceChildren();}
+function hexDump(bytes){
+ const lines=[];
+ for(let i=0;i<bytes.length;i+=16){
+  const part=bytes.subarray(i,i+16);
+  lines.push(i.toString(16).padStart(8,'0')+'  '+[...part].map(b=>b.toString(16).padStart(2,'0')).join(' ').padEnd(48)+'  '+[...part].map(b=>b>=32&&b<127?String.fromCharCode(b):'.').join(''));
+ }
+ return lines.join('\n');
+}
+function csvTable(text,sep){
+ const table=document.createElement('table'),rows=text.split(/\r?\n/).filter(l=>l.length).slice(0,1000);
+ rows.forEach((line,i)=>{
+  const tr_=document.createElement('tr');
+  const cells=[];let cur='',quoted=false;
+  for(let j=0;j<line.length;j++){const c=line[j];if(c==='"'){if(quoted&&line[j+1]==='"'){cur+='"';j++;}else quoted=!quoted;}else if(c===sep&&!quoted){cells.push(cur);cur='';}else cur+=c;}
+  cells.push(cur);
+  for(const c of cells)tr_.appendChild(txt(i?'td':'th',c));
+  table.appendChild(tr_);
+ });
+ return table;
+}
+async function openViewer({name,path:p,bytes,url}){
+ const panel=$('docViewer'),body=$('docViewerBody');
+ panel.hidden=false;viewerReset();viewerBlob=null;viewerName=name;
+ $('docViewerTitle').textContent=name;$('docViewerInfo').textContent=[p,sizeText(bytes)].filter(Boolean).join(' · ');
+ panel.scrollIntoView({behavior:'smooth',block:'start'});
+ if(bytes>VIEW_MAX){body.appendChild(txt('p',tr('Zu groß für die Vorschau (über 32 MiB). Bitte herunterladen.'),'hint'));return;}
+ body.appendChild(txt('p',tr('Lade …'),'hint'));
+ try{
+  const r=await fetch(url,{headers:authHeaders(),signal:AbortSignal.timeout(300000)});
+  if(!r.ok)throw Error((await r.json().catch(()=>({}))).error||'HTTP '+r.status);
+  let blob=await r.blob();viewerBlob=blob;
+  if(viewerName!==name)return;
+  body.replaceChildren();
+  let lower=name.toLowerCase();
+  if(/\.gz$/.test(lower)&&typeof DecompressionStream==='function'){
+   try{blob=await new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).blob();lower=lower.replace(/\.gz$/,'');$('docViewerInfo').textContent+=tr(' · entpackt ')+sizeText(blob.size);}catch(e){}
+  }
+  const ext=(lower.match(/\.([a-z0-9]+)$/)||[])[1]||'';
+  const media=(type,tag)=>{viewerUrl=URL.createObjectURL(new Blob([blob],{type}));const el=document.createElement(tag);el.src=viewerUrl;if(tag!=='img')el.controls=true;else el.alt=name;body.appendChild(el);};
+  if(VIEW_IMAGE[ext])return media(VIEW_IMAGE[ext],'img');
+  if(VIEW_AUDIO[ext])return media(VIEW_AUDIO[ext],'audio');
+  if(VIEW_VIDEO[ext])return media(VIEW_VIDEO[ext],'video');
+  if(ext==='pdf'){viewerUrl=URL.createObjectURL(new Blob([blob],{type:'application/pdf'}));const f=document.createElement('iframe');f.src=viewerUrl;f.title=name;body.appendChild(f);return;}
+  const head=new Uint8Array(await blob.slice(0,8192).arrayBuffer());
+  const binary=head.includes(0);
+  if(binary&&!VIEW_TEXT.test(lower)){
+   const bytes_=new Uint8Array(await blob.slice(0,65536).arrayBuffer());
+   body.appendChild(txt('pre',hexDump(bytes_)));
+   if(blob.size>65536)body.appendChild(txt('p',tr('Binärdatei: die ersten 64 KB als Hex-Ansicht.'),'hint'));
+   return;
+  }
+  let text=await blob.slice(0,TEXT_MAX).text();
+  if(ext==='json'){try{text=JSON.stringify(JSON.parse(text),null,2);}catch(e){}}
+  if((ext==='csv'||ext==='tsv')&&blob.size<=TEXT_MAX){
+   const sep=ext==='tsv'?'\t':(text.split('\n')[0].split(';').length>text.split('\n')[0].split(',').length?';':',');
+   body.appendChild(csvTable(text,sep));return;
+  }
+  body.appendChild(txt('pre',text));
+  if(blob.size>TEXT_MAX)body.appendChild(txt('p',tr('Nur die ersten 2 MB angezeigt. Für alles bitte herunterladen.'),'hint'));
+ }catch(e){if(viewerName===name)body.replaceChildren(txt('p',e.message,'error'));}
+}
+$('docViewerClose').onclick=()=>{viewerReset();viewerBlob=null;viewerName='';$('docViewer').hidden=true;};
+$('docViewerDownload').onclick=()=>{if(viewerBlob)triggerFileDownload(viewerBlob,viewerName);else notice(tr('Datei wird noch geladen.'));};
 let browseSequence=0,mguListing=null,mguFavorites=[];
 function renderMguListing(){
  const box=$('mguListing'),d=mguListing;
@@ -1996,11 +2180,15 @@ $('mguSearchTerm').onkeydown=e=>{if(e.key==='Enter')$('mguSearch').click();};
 function showFavorites(data){
  mguFavorites=data.favorites;
  const sel=$('mguFavorites'),previous=sel.value;
- sel.replaceChildren(new Option(tr('Favoriten'),''),...mguFavorites.map(f=>new Option(f.name,f.id)));
+ sel.replaceChildren(new Option(tr('Favoriten'),''),...mguFavorites.map(f=>new Option((f.kind==='file'?'📄 ':'📁 ')+f.name,f.id)));
  if(mguFavorites.some(f=>f.id===previous))sel.value=previous;
 }
 const selectedFavorite=()=>mguFavorites.find(f=>f.id===$('mguFavorites').value);
-$('mguFavorites').onchange=()=>{const f=selectedFavorite();if(f)browseMgu(f.path);};
+$('mguFavorites').onchange=()=>{
+ const f=selectedFavorite();if(!f)return;
+ if(f.kind==='file'){browseMgu(f.path.slice(0,f.path.lastIndexOf('/'))||'/');openViewer({name:f.path.split('/').pop(),path:f.path,url:'/api/v1/mgu/download?path='+encodeURIComponent(f.path)});}
+ else browseMgu(f.path);
+};
 $('favoriteAdd').onclick=async()=>{
  const name=prompt(tr('Name des Favoriten'));
  if(!name)return;
@@ -2061,6 +2249,7 @@ function renderLibrary(){
   const title=txt('span','');title.appendChild(txt('strong',f.name));if(fileKind(f)==='log')title.appendChild(txt('span','Log','pill pill-off'));
   info.appendChild(title);info.appendChild(txt('span',[sizeText(f.bytes),f.mguPath||f.source,stamp(f.at)].filter(Boolean).join(' · '),'hint'));
   row.appendChild(info);
+  const v=txt('button',tr('Öffnen'),'linkbutton');v.onclick=()=>openViewer({name:f.name,path:f.mguPath||f.source,bytes:f.bytes,url:'/api/v1/files/'+f.id+'/download'});row.appendChild(v);
   const b=txt('button',tr('Herunterladen'),'secondary');b.onclick=()=>authenticatedDownload('/files/'+f.id+'/download',f.name);row.appendChild(b);
   const del=txt('button',tr('Löschen'),'textbutton');del.onclick=async()=>{if(!confirmInline(del))return;try{await api('/files/'+f.id,'DELETE');refreshFiles();refreshFoundLogs();}catch(e){notice(e.message);}};row.appendChild(del);
   box.appendChild(row);
@@ -2710,7 +2899,7 @@ function renderOverview(){
   lineChart($('statsFuel'),{series:[{name:tr('Verbrauch'),color:COLOR.blue,unit:'l/100 km',digits:1,points:fueled.map(t=>[t.end||t.start,t.l100]).sort((a,b)=>a[0]-b[0])}],xMin:from,xMax:to,yMin:0,yMax:fuelTop,yTicks:[0,fuelTop/4,fuelTop/2,fuelTop*3/4,fuelTop],
     yFmt:v=>fmtNum(v,v%1?2:0)+' l/100 km',yTitle:tr('Verbrauch'),xLabels:statsRange==='today'?[tr('0 Uhr'),tr('Uhrzeit'),tr('jetzt')]:statsRange==='7'?[weekday(from),tr('Tag'),weekday(to)]:
       statsRange==='30'?[new Date(from).toLocaleDateString(uiLocale,{day:'2-digit',month:'2-digit'}),tr('Tag'),tr('heute')]:['',tr('Monat'),''],cursorFmt:()=>'',gapX:1,height:260,
-    empty:tr('Noch keine Verbrauchswerte')});
+    empty:tr('Noch keine Verbrauchswerte')+fuelDiagnosis(statsView?.mgu?.consumption)});
   const bands=[0,0,0,0,0];closed.forEach(t=>(t.speedBandsMs||[]).forEach((v,i)=>{bands[i]+=v;}));
   const names=['0–30 km/h','30–60 km/h','60–100 km/h','100–130 km/h',tr('über 130 km/h')];
   const total=bands.reduce((a,b)=>a+b,0);
@@ -2718,7 +2907,7 @@ function renderOverview(){
 }
 async function warmupChart(host,trip,captionEl){
   if(!trip){host.replaceChildren(txt('p',tr('Noch keine Fahrt aufgezeichnet.'),'stats-caption'));return;}
-  const id=trip.id,start=trip.start_ts??trip.start,end=trip.end_ts??trip.end??Date.now();
+  const id=trip.id,start=trip.start_ts??trip.start,end=trip.end_ts??trip.end??trip.summary?.staleSince??trip.staleSince??Date.now();
   if(captionEl)captionEl.textContent=(trip.name||fmtDay(start)+' '+fmtTime(start))+tr(' · Temperaturen in °C · Getriebeöl vorläufig skaliert');
   const d=await api('/telemetry/trips/'+id+'/series?signals=coolant,oil,transOil&max=900');
   const toPts=k=>(d.series[k]?.points||[]).map(p=>[(p[0]+p[1]/2-start)/60000,p[2]]);
@@ -2736,7 +2925,7 @@ async function warmupChart(host,trip,captionEl){
     empty:tr('Für diese Fahrt liegen keine Temperaturwerte vor.')});
 }
 async function tripLineCharts(t){
-  const start=t.start_ts,end=t.end_ts||Date.now(),durMin=Math.max(1,(end-start)/60000);
+  const start=t.start_ts,end=t.end_ts||t.summary?.staleSince||Date.now(),durMin=Math.max(1,(end-start)/60000);
   const d=await api('/telemetry/trips/'+t.id+'/series?signals=speed,rpm&max=1200');
   const pts=k=>(d.series[k]?.points||[]).map(p=>[(p[0]+p[1]/2-start)/60000,p[2]]);
   const speed=pts('speed'),rpm=pts('rpm');
@@ -2749,13 +2938,21 @@ async function tripLineCharts(t){
     yTicks:Array.from({length:rTop/1000+1},(_,i)=>i*1000),yFmt:v=>fmtNum(v),yTitle:'1/min',xLabels:['0 min','Minute',fmtNum(durMin)+' min'],cursorFmt:x=>fmtNum(x)+' min',gapX:1,height:240,
     empty:tr('Keine Drehzahlwerte.')});
 }
+// Warum kein Verbrauch da ist: was Vehicle Data vom Bordcomputer bekommt.
+function fuelDiagnosis(c){
+  if(!c)return '';
+  if(!c.seen)return tr(' · der Bordcomputer hat der MGU noch keinen Momentanverbrauch gemeldet');
+  if(c.valid)return tr(' · die MGU empfängt Verbrauchswerte (')+fmtNum(c.valid)+tr(' gültig), sie erscheinen nach der nächsten Fahrt');
+  const why={unit_unsupported:tr('Einheit nicht l/100 km'),scale_invalid:tr('ungültige Nachkommastellen'),invalid_value:tr('Wert ungültig'),out_of_range:tr('außerhalb 0–99,9 l/100 km'),unexpected_shape_or_type:tr('unbekanntes Format')};
+  return tr(' · ')+fmtNum(c.invalid)+tr(' Meldungen verworfen: ')+(why[c.lastReason]||c.lastReason||'?')+(c.lastUnit?' ('+c.lastUnit+')':'');
+}
 function renderStatsHeader(v){
   statsView=v;const s=v.status,mgu=v.mgu,set=v.settings;
   $('statsSubtitle').textContent=v.vehicleLabel+(s.lastStoredAt?tr(' · Stand ')+stamp(s.lastStoredAt):'');
   const rec=$('statsRecording');
-  rec.textContent=!set.enabled?tr('Aufzeichnung aus'):mgu?.tripActive?tr('Fahrt läuft'):mgu?tr('Bereit'):tr('MGU wartet');
-  rec.className='pill '+(set.enabled&&mgu?'pill-live':'pill-off');
-  const states={ok:tr('Daten aktuell'),idle:tr('Noch nicht abgefragt'),error:tr('Abruf fehlgeschlagen'),agent_without_telemetry:tr('Companion Agent ab 0.2.14 nötig'),
+  rec.textContent=!set.enabled?tr('Aufzeichnung aus'):mgu?.offline?tr('MGU aus'):mgu?.tripActive?tr('Fahrt läuft'):mgu?tr('Bereit'):tr('MGU wartet');
+  rec.className='pill '+(set.enabled&&mgu&&!mgu.offline?'pill-live':'pill-off');
+  const states={ok:tr('Daten aktuell'),idle:tr('Noch nicht abgefragt'),mgu_offline:tr('MGU nicht erreichbar (Fahrzeug aus)'),error:tr('Abruf fehlgeschlagen'),agent_without_telemetry:tr('Companion Agent ab 0.2.14 nötig'),
     app_without_recorder:tr('Vehicle Data ab 0.2.13 nötig'),waiting_for_app:tr('Vehicle Data meldet sich noch nicht')};
   const parts=[states[s.state]||s.state];
   if(s.lastStoredAt)parts.push(tr('zuletzt gespeichert ')+stamp(s.lastStoredAt));
@@ -2839,7 +3036,7 @@ async function openTrip(id){
     const cov=s.coverage||{},filled=s.filledMs?.speed;
     $('statsTripQuality').textContent=tr('Datenqualität: ')+(QUALITY[s.quality]||dash)+tr(' · Abdeckung Geschwindigkeit ')+fmtNum((cov.speed||0)*100)+tr(' %, Drehzahl ')+fmtNum((cov.rpm||0)*100)+
       tr(' %, Temperaturen ')+fmtNum((cov.oil||0)*100)+' %'+(filled?tr(' (davon ')+fmtDur(filled)+tr(' Stillstand ohne neue Meldung fortgeführt)'):'')+
-      tr(' · Strecke aus ')+(DIST_SOURCE[s.distanceSource]||dash)+(f.available?tr(' · Verbrauch vom Bordcomputer, vorläufig (ohne Standverbrauch)'):'')+(s.staleSince?tr(' · Ende vom Auto noch nicht gemeldet, angezeigt bis zu den letzten Daten'):'');
+      tr(' · Strecke aus ')+(DIST_SOURCE[s.distanceSource]||dash)+(f.available?tr(' · Verbrauch vom Bordcomputer, vorläufig (ohne Standverbrauch)'):'')+(s.staleSince?tr(' · Ende vom Auto noch nicht gemeldet, angezeigt bis zu den letzten Daten'):'')+(t.end_reason==='no_data'?tr(' · Ende aus den letzten Daten (die MGU hat beim Abstellen kein Fahrtende mehr gemeldet)'):'');
     $('statsTripName').value=t.name||'';$('statsTripCategory').value=t.category||'';
     $('statsTrip').scrollIntoView({behavior:'smooth',block:'start'});
     await warmupChart($('statsTripWarmup'),t,null);

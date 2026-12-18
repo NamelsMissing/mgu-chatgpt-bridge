@@ -79,7 +79,7 @@ async function stop(child){if(child&&child.exitCode===null&&child.signalCode===n
     let trips=(await api('/telemetry/trips')).body.trips;
     assert.equal(trips.length,1);
     const trip=trips[0],s=trip.summary;
-    assert.equal(trip.status,'closed');assert.equal(trip.start_ts,T0);assert.equal(trip.end_reason,'parked');
+    assert.equal(trip.status,'closed');assert.equal(trip.start_ts,T0);assert.equal(trip.end_reason,'switched_off');
     assert.ok(Math.abs(s.distanceKm-facts.distanceKm)<Math.max(0.6,facts.distanceKm*0.02),'distance '+s.distanceKm+' vs '+facts.distanceKm);
     assert.ok(Math.abs(s.maxSpeedKmh-facts.vmax)<0.5);
     assert.equal(s.oil.max,facts.maxOil);assert.ok(Math.abs(s.coolant.start-9)<2,'start = mean of the first 10 s bucket');

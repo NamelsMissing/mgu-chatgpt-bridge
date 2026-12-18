@@ -40,6 +40,7 @@ var DEFAULTS = {
     maxAccelMs2: 15,            // a speed change faster than this is a measurement error
 };
 var ACTIVE_CONDITIONS = { FAHREN: 1, FAHRBEREITSCHAFT_HERSTELLEN: 1 };
+var OFF_CONDITIONS = { FAHRBEREITSCHAFT_BEENDEN: 1, PARKEN_BN_IO: 1, PARKEN_BN_NIO: 1 };
 var PARKED_CONDITIONS = { PARKEN_BN_IO: 1, PARKEN_BN_NIO: 1, STANDFUNKTIONEN_KUNDE_NICHT_IM_FZG: 1, WOHNEN: 1, FAHRBEREITSCHAFT_BEENDEN: 1 };
 
 function isNum(v) { return typeof v === 'number' && isFinite(v); }
@@ -67,7 +68,7 @@ function decode(def, raw) {
     if (!isNum(x)) return { valid: false, reason: 'unexpected_shape_or_type' };
     if (def.unitMember) {
         var u = raw[def.unitMember], un = typeof u === 'string' ? u : nameOf(def.unitItems || {}, u);
-        if (def.validUnits.indexOf(un) === -1) return { valid: false, reason: 'unit_unsupported' };
+        if (def.validUnits.indexOf(un) === -1) return { valid: false, reason: 'unit_unsupported', unit: un === null ? u : un };
     }
     if (def.scaleMember) {
         // digit with its number of decimal places, as the board computer shows it (63 and 1 = 6.3)
@@ -220,6 +221,9 @@ TripDetector.prototype.conditionSample = function (d, t) {
     } else if (PARKED_CONDITIONS[d.name]) {
         if (this.parkedSince === null) this.parkedSince = t;
         if (!this.trip) this.readySince = null;
+        // Switched off: end at once. The head unit often sleeps before a 30 s confirmation is over,
+        // and the trip end then only reached the Pi with the next start.
+        else if (OFF_CONDITIONS[d.name] && (!this.speed || this.speed.v <= this.c.startSpeedKmh)) this.end(this.trip.lastActiveAt, 'switched_off');
     }
     else this.parkedSince = null;
 };
@@ -434,7 +438,11 @@ TelemetryRecorder.prototype._sample = function (def, d, t) {
 TelemetryRecorder.prototype._count = function (def, d) {
     var s = this.seen[def.id];
     if (d.valid) s.valid++;
-    else { s.invalid++; this.counters.invalid++; this.reasons[d.reason] = (this.reasons[d.reason] || 0) + 1; }
+    else {
+        s.invalid++; this.counters.invalid++; this.reasons[d.reason] = (this.reasons[d.reason] || 0) + 1;
+        s.lastReason = d.reason;
+        if (d.unit !== undefined) s.lastUnit = d.unit;
+    }
 };
 /** Provider availability of one interface. Unavailable stops the held values at once. */
 TelemetryRecorder.prototype.availability = function (iface, ok) {

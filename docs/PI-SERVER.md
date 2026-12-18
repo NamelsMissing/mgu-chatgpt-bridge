@@ -116,14 +116,14 @@ Once the website opens and you can sign in, follow the [MGU installation and QR 
 
 | Page (English / German) | What to do there |
 | --- | --- |
-| Chat / Chat | Ask questions and import or export chats. The built-in AI chat needs an optional OpenAI API key. The dashboard itself works without it. |
+| Console / Konsole | Owner-only administrator shell on the paired MGU. Commands can modify the head unit. Do not share access. |
 | Vehicle / Fahrzeug | View mileage, Check Control, CBS, service records, tyres and DPF data. Add maintenance records or set custom service intervals. Values appear only when supplied by the car or entered by the owner. |
-| Statistics / Statistik | Review recorded trips, consumption, speed, engine speed and warm-up. It takes actual driving and data collection to populate this page. |
+| Statistics / Statistik | Review recorded trips, consumption, speed, engine speed and warm-up. It takes actual driving and data collection to populate this page. If the head unit goes to sleep before it reports the end of a trip, the Pi closes the trip at its last data after the idle time plus 5 minutes; a later packet of the same trip opens it again. Without consumption values, the page shows what the MGU receives from the on-board computer. |
 | Faults / Fehler | Review Check Control and stored ECU fault codes; search by code or text. The built-in catalog uses ECU identity and available variant evidence to match texts. Unresolved or ambiguous codes are not proof of a specific failure. |
 | Approvals / Freigaben | Review pending requests, approve or reject individual jobs and see their results. Keep auto-approval off by default. |
 | Diagnostics / Diagnose | View ECU and MGU-app diagnostics, system reports, and optionally connect Claude. Use diagnostic control features only when parked safely and you understand their effect. |
-| Console / Konsole | Owner-only administrator shell on the paired MGU. Commands can modify the head unit. Do not share access. |
-| Files / Dateien | Browse supported MGU locations, collect logs and manage files in the local Pi library. |
+| Chat / Chat | Ask questions and import or export chats. The built-in AI chat needs an optional OpenAI API key. The dashboard itself works without it. |
+| Files / Dateien | Document browser for the MGU: open text, logs, JSON, CSV, images, PDFs, audio and video; save files and folders as favourites; add a file or a folder's files to the logs; download, and upload into the open folder (16 MiB over SSH, 2 MiB through the Companion Agent). Deleting asks twice and unlocks only after 10 seconds; the root folder, top-level system folders and /proc, /sys and /dev stay blocked. The local Pi library lists collected logs and uploads. |
 | System / System | Check connections, versions, update status, notification settings, fault-text status and optional private GitHub diagnostic reporting. |
 
 For the optional built-in AI chat, add `OPENAI_API_KEY=your-own-key` to the private Pi `.env` file and restart the server. API calls may incur charges and can send relevant chat data to OpenAI. Claude uses a different, optional [MCP setup](../README-CLAUDE-MCP.md). Neither is required for basic vehicle-data display.

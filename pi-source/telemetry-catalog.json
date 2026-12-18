@@ -202,7 +202,8 @@
     "CONSUMPTION_KGH2_100MI": 6
    },
    "validUnits": [
-    "CONSUMPTION_KM"
+    "CONSUMPTION_KM",
+    "DEFAULT"
    ],
    "kind": "numeric",
    "factor": 1,
@@ -214,7 +215,7 @@
    "max": 99.9,
    "intervalMs": 2000,
    "verification": "unverified",
-   "source": "Bordcomputer-Momentanverbrauch aus someip-interfaces.json (ResetLogic.CurrentConsumptions): Ziffern mit Nachkommastellen, nur in l/100 km. Am Fahrzeug mit der Anzeige im Kombi abzugleichen."
+   "source": "Bordcomputer-Momentanverbrauch aus someip-interfaces.json (ResetLogic.CurrentConsumptions): Ziffern mit Nachkommastellen, nur in l/100 km (DEFAULT ist die Werkseinstellung europäischer Fahrzeuge: l/100 km). Am Fahrzeug mit der Anzeige im Kombi abzugleichen."
   },
   {
    "id": "exteriorRaw",

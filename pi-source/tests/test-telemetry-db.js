@@ -66,13 +66,35 @@ const tripId='t'+start.toString(36)+'-abcdef';
   assert.equal(lost.partial,1);assert.equal(lost.start_ts,end+1800000);assert.equal(lost.summary.distanceKm,10);assert.equal(lost.summary.distanceSource,'odometer');
   assert.equal(lost.summary.quality,'poor');
 
-  // An open trip whose end the car has not sent yet stops at its last data instead of growing with the clock.
+  // The head unit fell asleep before it sent the trip end: the Pi closes the trip at its last data.
   const openId='topen-000002',os0=end+5*3600000;
-  await db.ingest(V,[packet('aaaaaaaa-5-'+(T0+4),[['speed',os0,2000,30,30,30,30,1],['speed',os0+2000,2000,30,30,30,30,1]],[{type:'trip_start',trip:openId,at:os0,odo:1040,reason:'speed'}])],cfg);
+  await db.ingest(V,[packet('aaaaaaaa-5-'+(T0+4),[['speed',os0,2000,30,30,30,30,1],['speed',os0+2000,2000,30,30,30,30,1],['odometer',os0,2000,1041,1041,1041,1041,1]],[{type:'trip_start',trip:openId,at:os0,odo:1040,reason:'speed'}])],cfg);
   const open=(await db.trip(V,openId,cfg)).trip;
-  assert.equal(open.status,'open');assert.equal(open.summary.durationMs,4000,'up to the last sample');assert.equal(open.summary.staleSince,os0+4000);
+  assert.equal(open.status,'closed','no data for longer than the idle time: closed');assert.equal(open.end_reason,'no_data');
+  assert.equal(open.end_ts,os0+4000,'at the last sample');assert.equal(open.end_km,1041);
+  assert.equal(open.summary.durationMs,4000,'up to the last sample');assert.equal(open.summary.open,false);
   assert.equal(open.summary.fuel.available,false);
-  assert.equal((await db.trips(V,cfg,{limit:10})).trips.find(t=>t.id===openId).summary.staleSince,os0+4000);
+  // The real trip end arrives with the next start of the MGU and replaces the assumed one.
+  await db.ingest(V,[packet('aaaaaaaa-5-'+(T0+5),[],[{type:'trip_end',trip:openId,at:os0+3000,odo:1041,reason:'sleep',startAt:os0,startOdo:1040}])],cfg);
+  assert.equal((await db.trip(V,openId,cfg)).trip.end_reason,'sleep');
+
+  // A running trip stops at its last data instead of growing with the clock; late packets reopen an auto-closed trip.
+  const liveId='tlive-000003',l0=Date.now()-60*60000;
+  await db.ingest(V,[packet('aaaaaaaa-6-'+(T0+6),[['speed',l0,2000,30,30,30,30,1]],[{type:'trip_start',trip:liveId,at:l0,odo:1050,reason:'speed'}])],cfg);
+  let live=(await db.trip(V,liveId,cfg)).trip;
+  assert.equal(live.status,'closed');assert.equal(live.end_reason,'no_data');
+  const l1=Date.now()-5*60000;
+  await db.ingest(V,[packet('aaaaaaaa-7-'+(T0+7),[['speed',l1,2000,50,50,50,50,1]],[],{meta:{trip:liveId}})],cfg);
+  live=(await db.trip(V,liveId,cfg)).trip;
+  assert.equal(live.status,'open','a packet recorded during the trip reopens it');assert.equal(live.end_ts,null);
+  assert.ok(live.summary.durationMs>=l1+2000-l0&&live.summary.staleSince===null,'still running: up to now, data 5 min old');
+  // A newer trip closes an older open one at once.
+  const nextId='tnext-000004';
+  await db.ingest(V,[packet('aaaaaaaa-8-'+(T0+8),[['speed',l1+60000,2000,20,20,20,20,1]],[{type:'trip_start',trip:nextId,at:l1+60000,odo:1060,reason:'speed'}])],cfg);
+  live=(await db.trip(V,liveId,cfg)).trip;
+  assert.equal(live.status,'closed');assert.equal(live.end_ts,l1+2000);
+  assert.equal((await db.trip(V,nextId,cfg)).trip.status,'open');
+  for(const id of [liveId,nextId])await db.remove(V,id);
 
   // Series: full resolution and downsampled with kept extremes.
   let series=(await db.series(V,'speed',start,end,5000)).series.speed;
@@ -108,10 +130,10 @@ const tripId='t'+start.toString(36)+'-abcdef';
 
   // Retention by age and size limit; trips stay.
   const stats=await db.stats(V);
-  assert.equal(stats.samples,rows.length+gr.length+gr2.length+2);assert.equal(stats.trips,5);
+  assert.equal(stats.samples,rows.length+gr.length+gr2.length+3);assert.equal(stats.trips,5);
   assert.ok(stats.signals.some(x=>x.id==='exteriorRaw'&&x.verification==='unverified'));
   let m=await db.maintain(V,{...cfg,rawDays:7});
-  assert.equal(m.removedByAge,rows.length+gr.length+gr2.length+2,'samples older than 7 days removed');
+  assert.equal(m.removedByAge,rows.length+gr.length+gr2.length+3,'samples older than 7 days removed');
   assert.equal((await db.stats(V)).trips,5,'trip summaries are kept');
   // Minute aggregates outlive the raw data, so old trips still have curves.
   const old=(await db.series(V,['oil','speed'],start,end,5000)).series;

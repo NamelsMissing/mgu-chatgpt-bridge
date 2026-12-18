@@ -33,7 +33,7 @@ The signal catalog does not specify every unit. The project marks unconfirmed ve
 
 ## Trips
 
-Vehicle Data records speed, engine speed and torque, acceleration, coolant and oil temperatures, gear and drive state, cluster mileage and selected environmental and range values. It aggregates samples into short time windows and buffers up to 20 MB under `data/telemetry/` until the Pi collects the files. Trip detection uses vehicle state so that start-stop and coasting do not end a trip. See the [telemetry design](../../docs/telemetry.md) for the packet format and trip detection.
+Vehicle Data records speed, engine speed and torque, acceleration, coolant and oil temperatures, gear and drive state, cluster mileage and selected environmental and range values. It aggregates samples into short time windows and buffers up to 20 MB under `data/telemetry/` until the Pi collects the files. Trip detection uses vehicle state so that start-stop and coasting do not end a trip. Since 0.2.21, a trip ends as soon as the car reports that it was switched off, because the head unit often sleeps before a longer confirmation finishes. The current consumption is also accepted when the on-board computer reports the factory unit (DEFAULT, l/100 km), and the app reports why it discards consumption values. See the [telemetry design](../../docs/telemetry.md) for the packet format and trip detection.
 
 ## Build and test
 
