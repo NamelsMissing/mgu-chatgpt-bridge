@@ -15,7 +15,7 @@ Refresh the Store sources. If dependencies are not installed automatically, inst
 
 ## Pair the car and Pi
 
-1. Install **MGU Analysis Bridge / BMW AI** and **BMW AI Companion Agent** from the BMW AI Store source. Install **Vehicle Data** for the dashboard's vehicle readings and service history.
+1. Install **AI Companion** and **BMW AI Companion Agent** from the BMW AI Store source. Install **Vehicle Data** for the dashboard's vehicle readings and service history.
 2. Install the `iteriodev-tailscale` background tool and its `mgu-uplink` dependency from [IterioDev/car-apps](https://github.com/IterioDev/car-apps). The head unit needs internet access to sign in.
 3. In BMW AI Bridge, choose **Netzwerk verbinden** (Connect network) and scan the sign-in QR code. Authorise the head unit in the same private Tailnet as your Pi.
 4. Choose **Mit Raspberry Pi koppeln** (Pair with Raspberry Pi). The Companion Agent looks for `bmw-ai-pi` via MagicDNS. Scan the pairing QR code from a phone that can reach the Pi dashboard, then sign in and confirm the pairing.

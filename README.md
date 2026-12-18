@@ -19,7 +19,7 @@ If you already have a working Pi, do not reinstall it. Use the existing dashboar
 
 | Component | Runs on | What it does |
 | --- | --- | --- |
-| [BMW AI Bridge](apps/mgu_chatgpt_bridge/README.md) | iDrive 7 MGU | Store title **MGU Analysis Bridge / BMW AI**. Shows network and pairing status, starts Tailscale sign-in, pairs the Pi by QR code, runs a head-unit system check and opens the Pi's login-protected mobile terminal by QR. It also generates a MotorScope pairing code for service history over the car hotspot. |
+| [BMW AI Bridge](apps/mgu_chatgpt_bridge/README.md) | iDrive 7 MGU | Store title **AI Companion**. Shows network and pairing status, starts Tailscale sign-in, pairs the Pi by QR code, runs a head-unit system check and opens the Pi's login-protected mobile terminal by QR. It also generates a MotorScope pairing code for service history over the car hotspot. |
 | [BMW AI Companion Agent](native/mgu-ai-agent/component.json) | iDrive 7 MGU | Required background service for the Bridge. Handles network sign-in and pairing, relays vehicle snapshots and buffered trip data from Vehicle Data, and runs supported MGU requests from the paired Pi. The Bridge's Store manifest declares this dependency. |
 | [Vehicle Data](apps/vehicle_data/README.md) | iDrive 7 MGU | Starts with iDrive and supplies mileage, BMW Condition Based Service (CBS), stored service history, Check Control, tyre data, fault codes, DPF readings and trip telemetry. It shows data in iDrive and passes it to the Companion Agent for the Pi. Install it for the dashboard's vehicle data and for MotorScope service history. |
 | [Tailscale background tool](https://github.com/IterioDev/car-apps) | iDrive 7 MGU | Required for the Pi connection. Install `iteriodev-tailscale` and its `mgu-uplink` dependency from the external catalog. The Bridge provides the sign-in interface. |
@@ -32,7 +32,7 @@ MotorScope is a phone-side client. It pairs with the Companion Agent directly ov
 ## Setup
 
 1. Follow the [complete Pi installation guide](docs/PI-SERVER.md). It covers prerequisites, first start, automatic startup, private browser access and troubleshooting.
-2. Add [this repository](https://github.com/NamelsMissing/mgu-chatgpt-bridge) on branch `main` to MGU Store. Install **MGU Analysis Bridge / BMW AI**, **BMW AI Companion Agent**, and **Vehicle Data**. Install the external Tailscale background tool for the Pi connection.
+2. Add [this repository](https://github.com/NamelsMissing/mgu-chatgpt-bridge) on branch `main` to MGU Store. Install **AI Companion**, **BMW AI Companion Agent**, and **Vehicle Data**. Install the external Tailscale background tool for the Pi connection.
 3. In BMW AI Bridge, choose **Netzwerk verbinden** (Connect network) and scan the Tailscale sign-in QR code with a phone. Authorise the head unit in the same Tailnet as the Pi.
 4. Choose **Mit Raspberry Pi koppeln** (Pair with Raspberry Pi). Scan the pairing QR code and confirm in the Pi dashboard. The Companion Agent looks for a Pi named `bmw-ai-pi` via MagicDNS.
 5. For optional features, see [Claude MCP](README-CLAUDE-MCP.md) and [signed Pi updates](README-PI-AUTOUPDATES.md). To receive phone notifications, configure ntfy under **System** in the dashboard and subscribe to the displayed topic.
