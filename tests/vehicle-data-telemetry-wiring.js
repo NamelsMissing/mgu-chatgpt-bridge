@@ -46,9 +46,9 @@ global.VEHICLE_APP.start(ctx);
 
 setTimeout(() => {
     const T = require(path.join(js, 'telemetry.js'));
-    const telemetry = watched.filter((w) => w.opts.onTrace && !w.opts.readFields && !w.opts.pollMs && T.CATALOG.signals.some((s) => s.iface === w.iface));
+    const telemetry = watched.filter((w) => w.opts.onTrace && !w.opts.readFields && !w.opts.pollMs && T.CATALOG.signals.some((s) => s.transport !== 'uds' && s.iface === w.iface));
     const wanted = {};
-    T.CATALOG.signals.forEach((s) => { (wanted[s.iface] = wanted[s.iface] || new Set()).add(s.field); });
+    T.CATALOG.signals.filter((s) => s.transport !== 'uds').forEach((s) => { (wanted[s.iface] = wanted[s.iface] || new Set()).add(s.field); });
     assert.deepStrictEqual(new Set(telemetry.map((w) => w.iface)), new Set(Object.keys(wanted)), 'one telemetry watch per interface');
     for (const w of telemetry) {
         assert.deepStrictEqual(new Set(w.fields), wanted[w.iface], w.iface);

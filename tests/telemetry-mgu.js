@@ -53,7 +53,36 @@ test('catalog entries are complete and unique', () => {
     assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(__dirname, '../pi-source/telemetry-catalog.json'), 'utf8')), JSON.parse(JSON.stringify(CATALOG)));
     // Every catalog field is subscribed (s) in the manifest, nothing more.
     const spec = JSON.parse(fs.readFileSync(path.join(__dirname, '../apps/vehicle_data/app.json'), 'utf8'));
-    for (const s of CATALOG.signals) assert.strictEqual(spec.signals[s.iface][s.field], 's', s.iface + '.' + s.field);
+    for (const s of CATALOG.signals) {
+        if (s.transport === 'uds') {
+            // Read by diagnosis (0x22 only), never a SOME/IP subscription.
+            assert.ok(Array.isArray(s.requests) && s.requests.length, s.id + ' requests');
+            for (const r of s.requests) assert.ok(/^[0-9A-F]{4}$/.test(r.did) && Number.isInteger(r.ecu) && r.bytes >= 1 && r.bytes <= 4, s.id + ' ' + r.did);
+            continue;
+        }
+        assert.strictEqual(spec.signals[s.iface][s.field], 's', s.iface + '.' + s.field);
+    }
+});
+
+test('diagnostic trip values: fuel flow and transmission oil only during a trip, failures counted, bus quiet unaffected', () => {
+    const dir = tmp(), clock = { t: T0 };
+    const r = recorder(dir, clock);
+    assert.deepStrictEqual(r.diagSignals().map((d) => d.id), ['fuelRate', 'transOilDiag']);
+    assert.ok(!Object.keys(r.fields()).includes('UDS'), 'no SOME/IP watch for diagnostic values');
+    assert.strictEqual(r.wantsDiag(), false, 'no trip: no reads');
+    r.trips.conditionSample({ valid: true, name: 'FAHREN' }, T0);
+    assert.strictEqual(r.wantsDiag(), true, 'readiness: reads allowed');
+    const heard = r.trips.heardAt;
+    r.diagValue('fuelRate', 4.5);
+    r.diagValue('transOilDiag', null);
+    r.diagValue('fuelRate', 999);
+    assert.strictEqual(r.trips.heardAt, heard, 'a diagnostic answer is no sign of a running bus');
+    const st = r.status().signals;
+    assert.strictEqual(st.fuelRate.valid, 1);assert.strictEqual(st.fuelRate.invalid, 1);
+    assert.strictEqual(st.transOilDiag.lastReason, 'no_diag_answer');
+    clock.t += 6000; r.tick(); r.flush(true);
+    const rows = [].concat.apply([], packets(dir).map((p) => p.rows)).filter((x) => x[0] === 'fuelRate');
+    assert.ok(rows.length && rows[0][3] === 4.5, 'fuel flow recorded as a normal signal');
 });
 
 // ---------- Decoding ----------

@@ -827,6 +827,11 @@ const english={
   "Uhrzeit": "Time",
   "Monat": "Month",
   "Noch keine Verbrauchswerte": "No consumption data yet",
+  "· die MGU liest den Kraftstoffdurchfluss des Motorsteuergeräts (": "· the MGU reads the engine control unit's fuel flow (",
+  "Werte), der Verbrauch erscheint nach der nächsten Fahrt": "values), consumption appears after the next trip",
+  "· das Motorsteuergerät hat": "· the engine control unit did not answer the fuel flow request",
+  "-mal nicht auf die Abfrage des Kraftstoffdurchflusses geantwortet": " times",
+  "· Verbrauch aus dem Kraftstoffdurchfluss des Motorsteuergeräts (mit Standverbrauch)": "· consumption from the engine control unit's fuel flow (idling included)",
   "· der Bordcomputer hat der MGU noch keinen Momentanverbrauch gemeldet": "· the on-board computer has not sent a current consumption to the MGU yet",
   "· die MGU empfängt Verbrauchswerte (": "· the MGU receives consumption values (",
   "gültig), sie erscheinen nach der nächsten Fahrt": "valid), they appear after the next trip",
@@ -2969,7 +2974,9 @@ async function warmupChart(host,trip,captionEl){
   if(!trip){host.replaceChildren(txt('p',tr('Noch keine Fahrt aufgezeichnet.'),'stats-caption'));return;}
   const id=trip.id,start=trip.start_ts??trip.start,end=trip.end_ts??trip.end??trip.summary?.staleSince??trip.staleSince??Date.now();
   if(captionEl)captionEl.textContent=(trip.name||fmtDay(start)+' '+fmtTime(start))+tr(' · Temperaturen in °C · Getriebeöl vorläufig skaliert');
-  const d=await api('/telemetry/trips/'+id+'/series?signals=coolant,oil,transOil&max=900');
+  const d=await api('/telemetry/trips/'+id+'/series?signals=coolant,oil,transOil,transOilDiag&max=900');
+  // Getriebeöl: aus dem Getriebesteuergerät (Diagnose), sonst aus dem Fahrzeugbus.
+  if(!(d.series.transOil?.points||[]).length&&d.series.transOilDiag)d.series.transOil=d.series.transOilDiag;
   const toPts=k=>(d.series[k]?.points||[]).map(p=>[(p[0]+p[1]/2-start)/60000,p[2]]);
   const coolant=toPts('coolant'),oil=toPts('oil'),trans=toPts('transOil');
   const top=Math.max(120,...coolant.map(p=>p[1]),...oil.map(p=>p[1]),...trans.map(p=>p[1]));
@@ -3001,6 +3008,9 @@ async function tripLineCharts(t){
 // Warum kein Verbrauch da ist: was Vehicle Data vom Bordcomputer bekommt.
 function fuelDiagnosis(c){
   if(!c)return '';
+  const f=c.fuelRate;
+  if(f?.valid)return tr(' · die MGU liest den Kraftstoffdurchfluss des Motorsteuergeräts (')+fmtNum(f.valid)+tr(' Werte), der Verbrauch erscheint nach der nächsten Fahrt');
+  if(f?.invalid)return tr(' · das Motorsteuergerät hat ')+fmtNum(f.invalid)+tr('-mal nicht auf die Abfrage des Kraftstoffdurchflusses geantwortet');
   if(!c.seen)return tr(' · der Bordcomputer hat der MGU noch keinen Momentanverbrauch gemeldet');
   if(c.valid)return tr(' · die MGU empfängt Verbrauchswerte (')+fmtNum(c.valid)+tr(' gültig), sie erscheinen nach der nächsten Fahrt');
   const why={unit_unsupported:tr('Einheit nicht l/100 km'),scale_invalid:tr('ungültige Nachkommastellen'),invalid_value:tr('Wert ungültig'),out_of_range:tr('außerhalb 0–99,9 l/100 km'),unexpected_shape_or_type:tr('unbekanntes Format')};
@@ -3096,7 +3106,7 @@ async function openTrip(id){
     const cov=s.coverage||{},filled=s.filledMs?.speed;
     $('statsTripQuality').textContent=tr('Datenqualität: ')+(QUALITY[s.quality]||dash)+tr(' · Abdeckung Geschwindigkeit ')+fmtNum((cov.speed||0)*100)+tr(' %, Drehzahl ')+fmtNum((cov.rpm||0)*100)+
       tr(' %, Temperaturen ')+fmtNum((cov.oil||0)*100)+' %'+(filled?tr(' (davon ')+fmtDur(filled)+tr(' Stillstand ohne neue Meldung fortgeführt)'):'')+
-      tr(' · Strecke aus ')+(DIST_SOURCE[s.distanceSource]||dash)+(f.available?tr(' · Verbrauch vom Bordcomputer, vorläufig (ohne Standverbrauch)'):'')+(s.staleSince?tr(' · Ende vom Auto noch nicht gemeldet, angezeigt bis zu den letzten Daten'):'')+(t.end_reason==='no_data'?tr(' · Ende aus den letzten Daten (die MGU hat beim Abstellen kein Fahrtende mehr gemeldet)'):'');
+      tr(' · Strecke aus ')+(DIST_SOURCE[s.distanceSource]||dash)+(f.available?(f.source==='dde_fuel_flow'?tr(' · Verbrauch aus dem Kraftstoffdurchfluss des Motorsteuergeräts (mit Standverbrauch)'):tr(' · Verbrauch vom Bordcomputer, vorläufig (ohne Standverbrauch)')):'')+(s.staleSince?tr(' · Ende vom Auto noch nicht gemeldet, angezeigt bis zu den letzten Daten'):'')+(t.end_reason==='no_data'?tr(' · Ende aus den letzten Daten (die MGU hat beim Abstellen kein Fahrtende mehr gemeldet)'):'');
     $('statsTripName').value=t.name||'';$('statsTripCategory').value=t.category||'';
     $('statsTrip').scrollIntoView({behavior:'smooth',block:'start'});
     await warmupChart($('statsTripWarmup'),t,null);

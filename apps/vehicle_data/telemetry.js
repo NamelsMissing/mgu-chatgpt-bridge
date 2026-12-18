@@ -360,7 +360,7 @@ function TelemetryRecorder(opts) {
     this.seen = {};
     this.catalog.signals.forEach(function (def) {
         var key = def.iface + '.' + def.field;
-        (self.byField[key] = self.byField[key] || []).push(def);
+        if (def.transport !== 'uds') (self.byField[key] = self.byField[key] || []).push(def);
         if (def.kind === 'numeric') self.aggregators[def.id] = new Aggregator(def, holdFor(def));
     });
     this.rows = [];
@@ -377,6 +377,7 @@ function TelemetryRecorder(opts) {
 TelemetryRecorder.prototype.fields = function () {
     var out = {};
     this.catalog.signals.forEach(function (def) {
+        if (def.transport === 'uds') return;
         var list = out[def.iface] = out[def.iface] || [];
         if (list.indexOf(def.field) === -1) list.push(def.field);
     });
@@ -397,9 +398,26 @@ TelemetryRecorder.prototype.ingest = function (iface, field, raw) {
     var defs = this.byField[iface + '.' + field] || [], t = this.now();
     for (var i = 0; i < defs.length; i++) this._sample(defs[i], decode(defs[i], raw), t);
 };
+/** Values read by diagnosis (UDS 0x22), not by SOME/IP: { id: [request candidates] }. */
+TelemetryRecorder.prototype.diagSignals = function () {
+    return this.catalog.signals.filter(function (def) { return def.transport === 'uds'; });
+};
+/** Whether diagnostic reads make sense now: during a trip or while the engine warms up. */
+TelemetryRecorder.prototype.wantsDiag = function () {
+    return this.config.enabled && (!!this.trips.trip || this.trips.readySince !== null);
+};
+/** A value read by diagnosis; null = no plausible answer (counted, not recorded). */
+TelemetryRecorder.prototype.diagValue = function (id, value, reason) {
+    if (!this.config.enabled) return;
+    var def = this.catalog.signals.filter(function (x) { return x.id === id && x.transport === 'uds'; })[0];
+    if (!def) return;
+    var ok = typeof value === 'number' && isFinite(value) && value >= def.min && value <= def.max;
+    this._sample(def, ok ? { valid: true, value: round(value, 4) } : { valid: false, reason: reason || 'no_diag_answer' }, this.now());
+};
 TelemetryRecorder.prototype._sample = function (def, d, t) {
     this.counters.received++;
-    this.trips.heardAt = t;
+    // Diagnostic answers are no sign of a running bus: a failed read must not keep a trip alive.
+    if (def.transport !== 'uds') this.trips.heardAt = t;
     if (!this.seen[def.id]) this.seen[def.id] = { first: new Date(t).toISOString(), valid: 0, invalid: 0 };
     if (def.kind === 'enum') {
         if (def.id === 'condition') this.trips.conditionSample(d, t);

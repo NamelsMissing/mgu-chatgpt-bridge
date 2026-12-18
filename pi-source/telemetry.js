@@ -40,7 +40,7 @@ if new:
 db.execute("PRAGMA journal_mode=WAL")
 db.execute("PRAGMA foreign_keys=ON")
 SCHEMA = 2
-SUMMARY_VERSION = 4
+SUMMARY_VERSION = 5
 STALE_OPEN_MS = 15 * 60000   # open trip without new data for this long: show it up to its last data
 HOLD_MS = 600000   # on-change values continue up to 10 min within a trip (as on the MGU from 0.2.14)
 db.executescript("""
@@ -173,6 +173,18 @@ def summarize(vid, trip, cfg):
                 "mean": round(sum(r[2] * r[1] for r in rows) / max(1, sum(r[1] for r in rows)), 1),
                 "threshold": thr, "reached": first_reach(sid, thr)}
     def fuel(distance):
+        # Preferred: fuel flow of the engine control unit (l/h, read by diagnosis), idle included.
+        rate = by.get("fuelRate", [])
+        if rate:
+            litres = sum(r[2] * r[1] for r in rate) / 3600000.0
+            covered = sum(r[1] for r in rate)
+            base = engine if rpm else total
+            if base and covered < 0.5 * base:
+                return {"available": False, "reason": "Kraftstoffdurchfluss nur für einen Teil der Fahrt gelesen", "coveredMs": covered}
+            if not distance or distance < 0.5:
+                return {"available": False, "reason": "Zu wenig Strecke", "litres": round(litres, 2)}
+            return {"available": True, "l100": round(litres / distance * 100, 2), "litres": round(litres, 2), "coveredMs": covered,
+                    "source": "dde_fuel_flow", "verification": "reference", "idleNotCounted": False}
         # Board-computer consumption (l/100 km) weighted by the distance driven in the same buckets.
         cons = by.get("consumption", [])
         if not cons: return {"available": False, "reason": "Kein Verbrauchswert vom Bordcomputer empfangen"}
@@ -206,7 +218,7 @@ def summarize(vid, trip, cfg):
         "avgRpmRunning": round(sum(r[2] * r[1] for r in running) / engine) if engine else None,
         "maxTorqueNm": round(max(r[4] for r in by["torque"]), 1) if by.get("torque") else None,
         "coolant": temp("coolant", cfg["coolantThresholdC"]), "oil": temp("oil", cfg["oilThresholdC"]),
-        "transOil": temp("transOil", 60),
+        "transOil": temp("transOil", 60) or temp("transOilDiag", 60),
         "exteriorRaw": raw("exteriorRaw"), "fuelLevelRaw": raw("fuelLevelRaw"),
         "fuel": fuel(distance), "staleSince": stale,
         "coverage": {k: round(v, 3) for k, v in cover.items()},

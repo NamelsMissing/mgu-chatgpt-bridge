@@ -424,6 +424,33 @@ mgu.run({
             } catch(e) { log.warn('DPF transport unavailable: '+e); }
             finally { sample('UDS.DPF',null,count||null);dpfRunning=false;flush(); }
         }
+        // ----- Trip values by diagnosis (UDS 0x22): fuel flow (DDE) and transmission oil (EGS) -----
+        // Only during a trip, only when the transport is idle; fault scans and DPF reads come first.
+        const diagTelemetry = {};
+        let diagTelemetryBusy = false;
+        async function readTelemetryDiag() {
+            if (!recorder || diagTelemetryBusy || dpfRunning || !recorder.wantsDiag()) return;
+            if (queueState && (queueState.active || queueState.waiting.length)) return;
+            diagTelemetryBusy = true;
+            try {
+                for (const def of recorder.diagSignals()) {
+                    const now = Date.now(), st = diagTelemetry[def.id] = diagTelemetry[def.id] || { at: 0, failures: 0 };
+                    // A unit that never answers is asked again only every 10 minutes.
+                    const every = st.failures >= 5 ? 10 * 60000 : def.intervalMs;
+                    if (now - st.at < every - 500) continue;
+                    st.at = now;
+                    let value = null;
+                    await withDiag('telemetry', 'telemetry.' + def.id, async () => {
+                        const list = def.requests.map(r => Object.assign({}, r, { diagOpts: { maxRetries: 0, callTimeoutMs: 3000, hardTimeoutMs: 6000 } }));
+                        value = await dids.value('telemetry.' + def.id, list);
+                    });
+                    st.failures = value === null ? st.failures + 1 : 0;
+                    recorder.diagValue(def.id, value, value === null ? 'no_diag_answer' : null);
+                }
+            } catch (e) { /* transport busy or unavailable: next round */ }
+            finally { diagTelemetryBusy = false; }
+        }
+        if (recorder) setInterval(() => { readTelemetryDiag(); }, 1000);
         // The existing TASU proxy also carries the two read-only fallbacks.
         // Each wheel yields the queue so a manual scan can take priority.
         const lastVehicleRead = {tyres:0};

@@ -16,7 +16,7 @@ const serviceReference=require('./service-reference');
 const telemetry=require('./telemetry');
 const ecuCatalog=require('./ecu-catalog');
 const {URL}=require('node:url');
-const SERVER_VERSION='0.19.1'; // Also embedded in server-rendered HTML for safe browser refresh.
+const SERVER_VERSION='0.20.0'; // Also embedded in server-rendered HTML for safe browser refresh.
 const loadEnv=(file)=>{if(!fs.existsSync(file))return;for(const line of fs.readFileSync(file,'utf8').split(/\r?\n/)){const m=/^([A-Z_]+)=(.*)$/.exec(line.trim());if(m&&!process.env[m[1]])process.env[m[1]]=m[2];}};
 loadEnv(path.join(__dirname,'.env'));
 const PORT=Number(process.env.PORT||8790), HOST=process.env.HOST||'127.0.0.1';
@@ -1437,10 +1437,10 @@ function recordMguStatus(s){
 }
 // Ob der Bordcomputer-Verbrauch auf der MGU ankommt und warum er verworfen wird (nur Zähler und Grund).
 function consumptionDiagnosis(rec){
-  const c=rec?.signals?.consumption;
-  if(!c||typeof c!=='object')return {seen:false};
   const str=x=>typeof x==='string'?x.slice(0,40):Number.isFinite(x)?String(x):null;
-  return {seen:true,valid:Number.isFinite(c.valid)?c.valid:0,invalid:Number.isFinite(c.invalid)?c.invalid:0,lastReason:str(c.lastReason),lastUnit:str(c.lastUnit)};
+  const one=c=>!c||typeof c!=='object'?{seen:false}:
+    {seen:true,valid:Number.isFinite(c.valid)?c.valid:0,invalid:Number.isFinite(c.invalid)?c.invalid:0,lastReason:str(c.lastReason),lastUnit:str(c.lastUnit)};
+  return {...one(rec?.signals?.consumption),fuelRate:one(rec?.signals?.fuelRate)};
 }
 function recordMguFailure(e){
   const at=now();

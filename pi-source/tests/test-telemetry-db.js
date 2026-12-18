@@ -53,6 +53,18 @@ const tripId='t'+start.toString(36)+'-abcdef';
   assert.equal(s.fuel.l100,6);assert.equal(s.fuel.litres,1.08,'6 l/100 km over 18 km');assert.equal(s.fuel.coveredKm,18);
   assert.equal(s.exteriorRaw,null);
 
+  // Fuel flow of the engine control unit (l/h, by diagnosis) wins over the board computer, idle included.
+  const T2=T0+2*86400000,ffId='t'+T2.toString(36)+'-fffff1',fr=[];
+  for(let t=T2;t<T2+30*60000;t+=2000)fr.push(['speed',t,2000,60,60,60,60,1],['rpm',t,2000,1500,1500,1500,1500,1]);
+  for(let t=T2;t<T2+30*60000;t+=5000)fr.push(['fuelRate',t,5000,3.6,3.6,3.6,3.6,1]);
+  for(let t=T2;t<T2+30*60000;t+=30000)fr.push(['transOilDiag',t,30000,40+t%7,40+t%7,40+t%7,40+t%7,1]);
+  await db.ingest(V,[packet('aaaaaaaa-20-'+T2,fr,[{type:'trip_start',trip:ffId,at:T2,reason:'speed'},{type:'trip_end',trip:ffId,at:T2+30*60000,reason:'switched_off'}])],cfg);
+  const ff=(await db.trip(V,ffId,cfg)).trip.summary;
+  assert.equal(ff.fuel.available,true);assert.equal(ff.fuel.source,'dde_fuel_flow');
+  assert.equal(ff.fuel.litres,1.8,'3.6 l/h for 30 min');assert.equal(ff.fuel.l100,6,'1.8 l over 30 km');
+  assert.ok(ff.transOil&&ff.transOil.max>=40,'transmission oil from the gearbox control unit');
+  await db.remove(V,ffId);
+
   // Name, category, list.
   assert.equal((await db.update(V,tripId,'Arbeitsweg Montag','Arbeitsweg')).updated,true);
   let list=(await db.trips(V,cfg,{limit:10})).trips;
@@ -102,7 +114,7 @@ const tripId='t'+start.toString(36)+'-abcdef';
   series=(await db.series(V,['speed','rpm'],start,end,50)).series;
   assert.ok(series.speed.points.length<=50&&series.rpm.points.length<=50);
   assert.equal(Math.max(...series.speed.points.map(p=>p[4])),60);assert.equal(Math.min(...series.speed.points.map(p=>p[3])),0,'min and max survive downsampling');
-  assert.equal(s.version,4);assert.equal(s.transOil,null,'no transmission oil samples, no invented value');
+  assert.equal(s.version,5);assert.equal(s.transOil,null,'no transmission oil samples, no invented value');
   assert.deepEqual(s.speedBandsMs,[0,0,18*60000,0,0],'60 km/h is the 60-100 band');
 
   // Overview for the statistics page.
