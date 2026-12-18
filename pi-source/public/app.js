@@ -271,6 +271,16 @@ const english={
   "Technische Details": "Technical details",
   "Installiert werden nur signierte Pakete. Vorher entsteht ein Backup, bei fehlgeschlagenem Health-Test folgt ein Rollback. Anmeldedaten, Chats und Kopplung bleiben.": "Only signed packages are installed. A backup is created first. A failed health check triggers rollback. Credentials, chats and pairing are preserved.",
   "Noch nicht abgefragt": "Not checked yet",
+  "Menüleiste anpassen": "Customise menu bar",
+  "Reihenfolge mit ↑ und ↓ ändern, mit „Leiste“ oder „Mehr“ festlegen, ob ein Reiter direkt in der Leiste oder im Menü „Mehr“ steht. Auf dem Handy passen höchstens 5 Reiter in die Leiste. Der erste Reiter öffnet sich nach dem Anmelden. Gespeichert wird auf dem Pi, also für alle Geräte.": "Change the order with ↑ and ↓ and choose whether a tab sits directly in the bar or in the “More” menu. On a phone at most 5 tabs fit into the bar. The first tab opens after signing in. The order is stored on the Pi, so it applies to all devices.",
+  "Standard wiederherstellen": "Restore default",
+  "in der Leiste": "in the bar",
+  "unter „Mehr“": "under “More”",
+  "Nach „Mehr“": "Move to “More”",
+  "In die Leiste": "Move to bar",
+  "Nach oben": "Move up",
+  "Nach unten": "Move down",
+  "Standardreihenfolge wiederhergestellt.": "Default order restored.",
   "Dokumenten-Browser (MGU)": "Document browser (MGU)",
   "Öffnen zeigt Texte, Logs, JSON, CSV, Bilder, PDFs, Audio und Video direkt an. ☆ speichert Dateien und Ordner als Favorit, „Zu Logs“ holt Dateien oder den Inhalt eines Ordners in die Bibliothek. Löschen fragt zweimal nach und wartet 10 Sekunden.": "Open shows text, logs, JSON, CSV, images, PDFs, audio and video directly. ☆ saves files and folders as favourites, “Add to logs” copies files or a folder's contents to the library. Delete asks twice and waits 10 seconds.",
   "☆ Ordner als Favorit": "☆ Folder as favourite",
@@ -1010,6 +1020,8 @@ function show(){
  const resumeTab=sessionStorage.getItem('bmw-ai-resume-tab')||(/^#[a-z-]+$/.test(location.hash)?location.hash.slice(1):'');
  if(resumeConvo)conversationId=resumeConvo;
  refreshConvos();refreshJobs();refreshPlanStatus();refreshDiagMode();refreshFiles();
+ // Der erste Reiter der Leiste ist die Startseite.
+ if(!resumeTab&&!pendingPair)api('/ui/tabs').then(o=>{applyTabOrder(o);if(currentTab==='chat'&&o.main[0])openTab(o.main[0]);}).catch(()=>{});
  // Hält Freigabe-Zähler und Diagnosemodus aktuell, auch wenn Claude im Hintergrund etwas vorschlägt.
  if(!pollTimer)pollTimer=setInterval(()=>{if(!document.hidden)refreshDiagMode();},5000);
  if(resumeTab){
@@ -1252,6 +1264,54 @@ function openTab(name){
 }
 $('tabs').querySelectorAll('button[data-tab]').forEach(b=>b.onclick=()=>openTab(b.dataset.tab));
 // iPhone: seltene Reiter liegen unter „Mehr“.
+// ----- Anpassbare Menüleiste -----
+const TAB_NAMES={console:'Konsole',vehicle:'Fahrzeug',stats:'Statistik',faults:'Fehler',jobs:'Freigaben',diag:'Diagnose',chat:'Chat',files:'Dateien',system:'System'};
+let tabOrder=null;
+function applyTabOrder(order){
+ if(!order||!Array.isArray(order.main)||!Array.isArray(order.extra))return;
+ const main=document.querySelector('#tabs .tabs-main'),more=$('tabsMoreToggle'),extra=$('tabsExtra');
+ const button=t=>document.querySelector('#tabs [data-tab="'+t+'"]');
+ for(const t of order.main){const b=button(t);if(b)main.insertBefore(b,more);}
+ for(const t of order.extra){const b=button(t);if(b)extra.appendChild(b);}
+ $('tabs').classList.toggle('no-extra',!order.extra.length);
+ const active=document.querySelector('#tabs button[data-tab].active');
+ more.classList.toggle('active',!!active?.closest('#tabsExtra'));
+ tabOrder=order;
+ try{localStorage.setItem('bmw-ai-tab-order',JSON.stringify({main:order.main,extra:order.extra}));}catch(e){}
+}
+try{applyTabOrder(JSON.parse(localStorage.getItem('bmw-ai-tab-order')||'null'));}catch(e){}
+async function loadTabOrder(){try{applyTabOrder(await api('/ui/tabs'));renderTabOrder();}catch(e){}}
+async function saveTabOrder(main,extra){
+ try{applyTabOrder(await api('/ui/tabs','POST',{main,extra}));}catch(e){notice(e.message);}
+ renderTabOrder();
+}
+function renderTabOrder(){
+ const box=$('tabOrderList');if(!box||!tabOrder)return;
+ box.replaceChildren();
+ const list=[...tabOrder.main.map(t=>({t,main:true})),...tabOrder.extra.map(t=>({t,main:false}))];
+ const commit=items=>saveTabOrder(items.filter(i=>i.main).map(i=>i.t),items.filter(i=>!i.main).map(i=>i.t));
+ list.forEach((item,i)=>{
+  const row=txt('div','','list-row tab-order-row'),info=txt('div','','request-info');
+  info.appendChild(txt('strong',tr(TAB_NAMES[item.t]||item.t)));
+  info.appendChild(txt('span',item.main?tr('in der Leiste'):tr('unter „Mehr“'),'hint'));
+  row.appendChild(info);
+  const up=txt('button','↑','secondary'),down=txt('button','↓','secondary'),place=txt('button',item.main?tr('Nach „Mehr“'):tr('In die Leiste'),'textbutton');
+  up.setAttribute('aria-label',tr('Nach oben'));down.setAttribute('aria-label',tr('Nach unten'));
+  up.disabled=i===0;down.disabled=i===list.length-1;
+  // Über die Grenze zwischen Leiste und „Mehr“ verschieben wechselt den Platz.
+  up.onclick=()=>{const items=list.map(x=>({...x}));if(items[i-1].main!==items[i].main)items[i].main=items[i-1].main;else[items[i-1],items[i]]=[items[i],items[i-1]];commit(items);};
+  down.onclick=()=>{const items=list.map(x=>({...x}));if(items[i+1].main!==items[i].main)items[i].main=items[i+1].main;else[items[i],items[i+1]]=[items[i+1],items[i]];commit(items);};
+  place.onclick=()=>{
+   const items=list.map(x=>({...x}));items[i].main=!items[i].main;
+   const moved=items.splice(i,1)[0],lastMain=items.map(x=>x.main).lastIndexOf(true);
+   items.splice(moved.main?lastMain+1:lastMain+1,0,moved);
+   commit(items);
+  };
+  place.disabled=item.main&&tabOrder.main.length===1;
+  row.append(up,down,place);box.appendChild(row);
+ });
+}
+$('tabOrderReset').onclick=async()=>{try{applyTabOrder(await api('/ui/tabs','POST',{reset:true}));renderTabOrder();notice(tr('Standardreihenfolge wiederhergestellt.'));}catch(e){notice(e.message);}};
 function setMoreTabs(open){$('tabs').classList.toggle('more-open',open);$('tabsMoreToggle').setAttribute('aria-expanded',String(open));}
 $('tabsMoreToggle').onclick=e=>{e.stopPropagation();setMoreTabs(!$('tabs').classList.contains('more-open'));};
 document.addEventListener('click',e=>{if(!e.target.closest('#tabs'))setMoreTabs(false);});
@@ -2626,7 +2686,7 @@ $('serviceReferenceForm').onsubmit=async e=>{
  }catch(err){notice(err.message);}
 };
 
-function refreshSystem(){refreshUpdates();api('/faults/reference').then(r=>{$('faultTextCatalog').textContent=r.state==='ready'?r.meta.counts.codes.toLocaleString(uiLocale)+tr(' fest integrierte Diagnosecodes'):tr('Katalog nicht verfügbar');}).catch(e=>notice(e.message));refreshLogs();refreshNotify();refreshConnection();}
+function refreshSystem(){refreshUpdates();loadTabOrder();api('/faults/reference').then(r=>{$('faultTextCatalog').textContent=r.state==='ready'?r.meta.counts.codes.toLocaleString(uiLocale)+tr(' fest integrierte Diagnosecodes'):tr('Katalog nicht verfügbar');}).catch(e=>notice(e.message));refreshLogs();refreshNotify();refreshConnection();}
 
 // ----- Automatically refresh this already-open webpage after a successful Pi update -----
 // The server embeds its running version into HTML on each page load. Re-check via

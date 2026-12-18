@@ -369,3 +369,8 @@ details[open]>.maintenance-row strong::before{transform:rotate(90deg)}
 .delete-confirm{flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px;border:1px solid #5a2a30;border-radius:12px;background:#2a1719}
 .delete-confirm .hint{flex-basis:100%;margin:0}
 .fav-on{color:#f5c542}
+/* Anpassbare Menüleiste */
+#tabs .tabs-extra button svg{display:none}
+#tabs.no-extra #tabsMoreToggle{display:none}
+.tab-order-row .request-info{flex:1}
+.tab-order-row button{padding:7px 11px}

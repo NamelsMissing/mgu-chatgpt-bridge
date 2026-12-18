@@ -124,7 +124,7 @@ Once the website opens and you can sign in, follow the [MGU installation and QR 
 | Diagnostics / Diagnose | View ECU and MGU-app diagnostics, system reports, and optionally connect Claude. Use diagnostic control features only when parked safely and you understand their effect. |
 | Chat / Chat | Ask questions and import or export chats. The built-in AI chat needs an optional OpenAI API key. The dashboard itself works without it. |
 | Files / Dateien | Document browser for the MGU: open text, logs, JSON, CSV, images, PDFs, audio and video; save files and folders as favourites; add a file or a folder's files to the logs; download, and upload into the open folder (16 MiB over SSH, 2 MiB through the Companion Agent). Deleting asks twice and unlocks only after 10 seconds; the root folder, top-level system folders and /proc, /sys and /dev stay blocked. The local Pi library lists collected logs and uploads. |
-| System / System | Check connections, versions, update status, notification settings, fault-text status and optional private GitHub diagnostic reporting. |
+| System / System | Check connections, versions, update status, notification settings, fault-text status and optional private GitHub diagnostic reporting. Under “Menüleiste anpassen” you set the order of the tabs and which ones sit in the bar or under “Mehr”; the first tab opens after signing in. The order is stored on the Pi and applies to all devices. |
 
 For the optional built-in AI chat, add `OPENAI_API_KEY=your-own-key` to the private Pi `.env` file and restart the server. API calls may incur charges and can send relevant chat data to OpenAI. Claude uses a different, optional [MCP setup](../README-CLAUDE-MCP.md). Neither is required for basic vehicle-data display.
 

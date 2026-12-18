@@ -209,9 +209,21 @@ const plusMonths=(iso,m)=>{const [y,mo,d]=iso.split('-').map(Number);const t=new
   assert.ok(!(await api('GET','/mgu/favorites')).data.favorites.some(f=>f.path==='/usr/lib/oap-mainapp/dsp.conf'),'favourite of a deleted file goes');
   assert.equal((await api('POST','/mgu/delete',{ticket:ticket.ticket,confirm:true})).status,404,'a ticket works once');
 
+  // ----- Menüleiste: Reihenfolge anpassbar, auf dem Pi gespeichert -----
+  let tabs=(await api('GET','/ui/tabs')).data;
+  assert.deepEqual(tabs.main,['console','vehicle','stats','faults','jobs']);assert.equal(tabs.custom,false);
+  tabs=(await api('POST','/ui/tabs',{main:['chat','faults','stats'],extra:['console','vehicle','jobs','diag','files','system']})).data;
+  assert.deepEqual(tabs.main,['chat','faults','stats']);assert.equal(tabs.custom,true);
+  assert.deepEqual((await api('GET','/ui/tabs')).data.extra,['console','vehicle','jobs','diag','files','system']);
+  assert.equal((await api('POST','/ui/tabs',{main:['chat','chat'],extra:['console','vehicle','jobs','diag','files','system','stats']})).status,400,'each tab once');
+  assert.equal((await api('POST','/ui/tabs',{main:['chat'],extra:['console','vehicle','jobs','diag','files','system','stats']})).status,400,'none missing');
+  assert.equal((await api('POST','/ui/tabs',{main:[],extra:['chat','faults','stats','console','vehicle','jobs','diag','files','system']})).status,400,'bar not empty');
+  assert.equal((await api('POST','/ui/tabs',{main:['chat','faults','stats','evil'],extra:['console','vehicle','jobs','diag','files']})).status,400,'unknown tab');
+  assert.equal((await api('POST','/ui/tabs',{reset:true})).data.custom,false);
+
   // ----- Oberfläche -----
   const html=fs.readFileSync(path.join(__dirname,'../public/index.html'),'utf8'),js=fs.readFileSync(path.join(__dirname,'../public/app.js'),'utf8');
-  for(const id of ['vehicle','bmwNextService','maintenanceSettings','toggleServiceHistory','mileageKm','addMileage','dueList','serviceForm','serviceEntries','itemForm','mguRoots','mguListing','mguSearchTerm','foundLogs','foundLogsAuto','libraryList','librarySearch','mguUpload','mguFolderLogs','mguFolderFavorite','docViewer','docViewerBody'])
+  for(const id of ['vehicle','bmwNextService','maintenanceSettings','toggleServiceHistory','mileageKm','addMileage','dueList','serviceForm','serviceEntries','itemForm','mguRoots','mguListing','mguSearchTerm','foundLogs','foundLogsAuto','libraryList','librarySearch','mguUpload','mguFolderLogs','mguFolderFavorite','docViewer','docViewerBody','tabOrderList','tabOrderReset'])
    assert.match(html,new RegExp('id="'+id+'"'),'Missing UI element: '+id);
   assert.match(html,/<section id="diag"[\s\S]*?id="vehicleTelemetry"[\s\S]*?<\/section>/);
   assert.match(js,/\/vehicle\/entries/);assert.match(js,/\/mgu\/browse/);assert.match(js,/\/found-logs/);

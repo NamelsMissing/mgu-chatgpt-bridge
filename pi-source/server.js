@@ -16,7 +16,7 @@ const serviceReference=require('./service-reference');
 const telemetry=require('./telemetry');
 const ecuCatalog=require('./ecu-catalog');
 const {URL}=require('node:url');
-const SERVER_VERSION='0.19.0'; // Also embedded in server-rendered HTML for safe browser refresh.
+const SERVER_VERSION='0.19.1'; // Also embedded in server-rendered HTML for safe browser refresh.
 const loadEnv=(file)=>{if(!fs.existsSync(file))return;for(const line of fs.readFileSync(file,'utf8').split(/\r?\n/)){const m=/^([A-Z_]+)=(.*)$/.exec(line.trim());if(m&&!process.env[m[1]])process.env[m[1]]=m[2];}};
 loadEnv(path.join(__dirname,'.env'));
 const PORT=Number(process.env.PORT||8790), HOST=process.env.HOST||'127.0.0.1';
@@ -1581,6 +1581,19 @@ async function fetchMguFile(p,kind,direct=false){
   save();audit(kind==='log'?'log_saved':'file_fetched',target);
   return {file:st.files[id],duplicate:false};
 }
+const UI_TABS=['console','vehicle','stats','faults','jobs','diag','chat','files','system'],UI_TABS_MAIN_DEFAULT=5,UI_TABS_MAIN_MAX=8;
+function validTabOrder(d){
+  const main=d?.main,extra=d?.extra;
+  if(!Array.isArray(main)||!Array.isArray(extra))throw Error('main und extra müssen Listen sein');
+  const all=[...main,...extra];
+  if(all.length!==UI_TABS.length||new Set(all).size!==all.length||!all.every(t=>UI_TABS.includes(t)))throw Error('Jeder Reiter muss genau einmal vorkommen');
+  if(!main.length||main.length>UI_TABS_MAIN_MAX)throw Error('In der Leiste stehen 1 bis '+UI_TABS_MAIN_MAX+' Reiter');
+  return {main:[...main],extra:[...extra]};
+}
+function tabOrderView(){
+  let order=null;try{order=st.uiTabs?validTabOrder(st.uiTabs):null;}catch(e){order=null;}
+  return {...(order||{main:UI_TABS.slice(0,UI_TABS_MAIN_DEFAULT),extra:UI_TABS.slice(UI_TABS_MAIN_DEFAULT)}),custom:!!order,tabs:UI_TABS,mainMax:UI_TABS_MAIN_MAX};
+}
 function markSavedLog(file){
   const rec=registerFoundLog(file.mguPath,'manual',file.bytes)||Object.values(st.logLibrary.found).find(r=>r.path===file.mguPath);
   if(rec){rec.status='saved';rec.fileId=file.id;rec.savedAt=now();}
@@ -2467,6 +2480,17 @@ function route(req,res){const url=new URL(req.url,'http://localhost');const p=ur
       expertCommands.delete(key);
     }
     return;
+  }
+  // Reihenfolge der Menüleiste: auf dem Pi gespeichert, damit sie auf allen Geräten gleich ist.
+  if(p==='/api/v1/ui/tabs'){
+    if(req.method==='GET')return send(res,200,tabOrderView());
+    if(req.method==='POST'){
+      const d=await body(req,4096);
+      if(d.reset===true)delete st.uiTabs;
+      else st.uiTabs=validTabOrder(d);
+      save();audit('tab_order',d.reset===true?'Standard':st.uiTabs.main.join(',')+' | '+st.uiTabs.extra.join(','));
+      return send(res,200,tabOrderView());
+    }
   }
   if(p==='/api/v1/mgu/favorites'){
     if(req.method==='GET')return send(res,200,{favorites:st.mguFavorites});
