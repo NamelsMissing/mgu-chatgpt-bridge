@@ -827,6 +827,11 @@ const english={
   "Uhrzeit": "Time",
   "Monat": "Month",
   "Noch keine Verbrauchswerte": "No consumption data yet",
+  "Zeit": "Time",
+  "· Temperaturen in °C": "· temperatures in °C",
+  "· Getriebeöl vorläufig skaliert": "· transmission oil scaling provisional",
+  "· keine Geschwindigkeitswerte, daher über die Zeit": "· no speed values, so shown over time",
+  "Minute": "Minute",
   "· die MGU liest den Kraftstoffdurchfluss des Motorsteuergeräts (": "· the MGU reads the engine control unit's fuel flow (",
   "Werte), der Verbrauch erscheint nach der nächsten Fahrt": "values), consumption appears after the next trip",
   "· das Motorsteuergerät hat": "· the engine control unit did not answer the fuel flow request",
@@ -2970,39 +2975,73 @@ function renderOverview(){
   const total=bands.reduce((a,b)=>a+b,0);
   barList($('statsBands'),total?bands.map((v,i)=>({label:names[i],value:v})):[],v=>fmtDur(v)+(total?' · '+fmtNum(v/total*100)+' %':''));
 }
+// X-Achse der Fahrtkurven: Zeit seit Fahrtbeginn oder gefahrene Kilometer (aus der Geschwindigkeit integriert).
+let statsAxis=localStorage.getItem('bmw-ai-stats-axis')==='km'?'km':'time',statsWarmupTrip=null,statsOpenTrip=null;
+function tripAxis(start,end,speedPoints,gapMin){
+  const durMin=Math.max(1,(end-start)/60000);
+  const time={mode:'time',x:ts=>(ts-start)/60000,xMax:durMin,gapX:gapMin,labels:['0 min',tr('Minute'),fmtNum(durMin)+' min'],cursorFmt:x=>fmtNum(x)+' min',note:''};
+  if(statsAxis!=='km')return time;
+  const segs=[];let km=0;
+  for(const p of [...(speedPoints||[])].sort((a,b)=>a[0]-b[0])){
+    const t0=Math.max(p[0],start),t1=Math.min(p[0]+p[1],end);if(t1<=t0)continue;
+    segs.push([t0,t1,km,p[2]]);km+=p[2]*(t1-t0)/3600000;
+  }
+  if(km<0.1)return {...time,note:tr(' · keine Geschwindigkeitswerte, daher über die Zeit')};
+  const at=ts=>{
+    let lo=0,hi=segs.length-1;if(hi<0||ts<segs[0][0])return 0;
+    while(lo<hi){const mid=(lo+hi+1)>>1;if(segs[mid][0]<=ts)lo=mid;else hi=mid-1;}
+    const s=segs[lo];return s[2]+s[3]*(Math.min(ts,s[1])-s[0])/3600000;
+  };
+  const total=Math.max(0.1,km);
+  return {mode:'km',x:at,xMax:total,gapX:Math.max(0.5,total*0.08),labels:['0 km','km',fmtNum(total,1)+' km'],cursorFmt:x=>fmtNum(x,1)+' km',note:''};
+}
+function renderAxisToggles(){document.querySelectorAll('.axis-toggle button').forEach(b=>b.classList.toggle('active',b.dataset.axis===statsAxis));}
+renderAxisToggles();
+document.querySelectorAll('.axis-toggle button').forEach(b=>b.onclick=async()=>{
+  if(statsAxis===b.dataset.axis)return;
+  statsAxis=b.dataset.axis;try{localStorage.setItem('bmw-ai-stats-axis',statsAxis);}catch(e){}
+  renderAxisToggles();
+  try{
+    if(statsWarmupTrip)await warmupChart($('statsWarmup'),statsWarmupTrip,$('statsWarmupCaption'));
+    if(statsOpenTrip&&!$('statsTrip').hidden){await warmupChart($('statsTripWarmup'),statsOpenTrip,null);await tripLineCharts(statsOpenTrip);}
+  }catch(e){notice(e.message);}
+});
 async function warmupChart(host,trip,captionEl){
   if(!trip){host.replaceChildren(txt('p',tr('Noch keine Fahrt aufgezeichnet.'),'stats-caption'));return;}
   const id=trip.id,start=trip.start_ts??trip.start,end=trip.end_ts??trip.end??trip.summary?.staleSince??trip.staleSince??Date.now();
-  if(captionEl)captionEl.textContent=(trip.name||fmtDay(start)+' '+fmtTime(start))+tr(' · Temperaturen in °C · Getriebeöl vorläufig skaliert');
-  const d=await api('/telemetry/trips/'+id+'/series?signals=coolant,oil,transOil,transOilDiag&max=900');
-  // Getriebeöl: aus dem Getriebesteuergerät (Diagnose), sonst aus dem Fahrzeugbus.
-  if(!(d.series.transOil?.points||[]).length&&d.series.transOilDiag)d.series.transOil=d.series.transOilDiag;
-  const toPts=k=>(d.series[k]?.points||[]).map(p=>[(p[0]+p[1]/2-start)/60000,p[2]]);
+  const d=await api('/telemetry/trips/'+id+'/series?signals=coolant,oil,transOil,transOilDiag,speed&max=900');
+  // Getriebeöl: aus dem Getriebesteuergerät (Diagnose), sonst aus dem Fahrzeugbus (vorläufig skaliert).
+  const transDiag=!(d.series.transOil?.points||[]).length&&!!d.series.transOilDiag?.points?.length;
+  if(transDiag)d.series.transOil=d.series.transOilDiag;
+  const axis=tripAxis(start,end,d.series.speed?.points,3);
+  if(captionEl)captionEl.textContent=(trip.name||fmtDay(start)+' '+fmtTime(start))+tr(' · Temperaturen in °C')+(transDiag||!(d.series.transOil?.points||[]).length?'':tr(' · Getriebeöl vorläufig skaliert'))+axis.note;
+  const toPts=k=>(d.series[k]?.points||[]).map(p=>[axis.x(p[0]+p[1]/2),p[2]]);
   const coolant=toPts('coolant'),oil=toPts('oil'),trans=toPts('transOil');
   const top=Math.max(120,...coolant.map(p=>p[1]),...oil.map(p=>p[1]),...trans.map(p=>p[1]));
-  const yMax=Math.ceil(top/30)*30,durMin=Math.max(1,(end-start)/60000);
+  const yMax=Math.ceil(top/30)*30;
   const maxOf=k=>{const v=(d.series[k]?.points||[]).map(p=>p[4]);return v.length?fmtNum(Math.max(...v))+' °C':dash;};
   lineChart(host,{series:[
       {name:tr('Kühlmittel'),color:COLOR.blue,unit:'°C',points:coolant},
       {name:tr('Motoröl'),color:COLOR.green,unit:'°C',points:oil},
       {name:tr('Getriebeöl'),color:COLOR.yellow,unit:'°C',points:trans}],
-    xMin:0,xMax:durMin,yMin:0,yMax,yTicks:Array.from({length:yMax/30+1},(_,i)=>i*30),yFmt:v=>v+' °C',
-    xLabels:['0 min','Minute',fmtNum(durMin)+' min'],cursorFmt:x=>fmtNum(x)+' min',gapX:3,label:tr('Warmlaufverlauf'),
+    xMin:0,xMax:axis.xMax,yMin:0,yMax,yTicks:Array.from({length:yMax/30+1},(_,i)=>i*30),yFmt:v=>v+' °C',
+    xLabels:axis.labels,cursorFmt:axis.cursorFmt,gapX:axis.gapX,label:tr('Warmlaufverlauf'),
     maxRow:[[tr('Max. Motoröl'),maxOf('oil')],[tr('Max. Kühlmittel'),maxOf('coolant')],[tr('Max. Getriebeöl'),maxOf('transOil')]],
     empty:tr('Für diese Fahrt liegen keine Temperaturwerte vor.')});
 }
 async function tripLineCharts(t){
-  const start=t.start_ts,end=t.end_ts||t.summary?.staleSince||Date.now(),durMin=Math.max(1,(end-start)/60000);
+  const start=t.start_ts,end=t.end_ts||t.summary?.staleSince||Date.now();
   const d=await api('/telemetry/trips/'+t.id+'/series?signals=speed,rpm&max=1200');
-  const pts=k=>(d.series[k]?.points||[]).map(p=>[(p[0]+p[1]/2-start)/60000,p[2]]);
+  const axis=tripAxis(start,end,d.series.speed?.points,1);
+  const pts=k=>(d.series[k]?.points||[]).map(p=>[axis.x(p[0]+p[1]/2),p[2]]);
   const speed=pts('speed'),rpm=pts('rpm');
   const vTop=Math.max(60,Math.ceil(Math.max(0,...speed.map(p=>p[1]))/30)*30);
-  lineChart($('statsTripSpeed'),{series:[{name:tr('Geschwindigkeit'),color:COLOR.blue,unit:'km/h',points:speed}],xMin:0,xMax:durMin,yMin:0,yMax:vTop,
-    yTicks:Array.from({length:vTop/30+1},(_,i)=>i*30),yFmt:v=>v+' km/h',xLabels:['0 min','Minute',fmtNum(durMin)+' min'],cursorFmt:x=>fmtNum(x)+' min',gapX:1,height:240,
+  lineChart($('statsTripSpeed'),{series:[{name:tr('Geschwindigkeit'),color:COLOR.blue,unit:'km/h',points:speed}],xMin:0,xMax:axis.xMax,yMin:0,yMax:vTop,
+    yTicks:Array.from({length:vTop/30+1},(_,i)=>i*30),yFmt:v=>v+' km/h',xLabels:axis.labels,cursorFmt:axis.cursorFmt,gapX:axis.gapX,height:240,
     empty:tr('Keine Geschwindigkeitswerte.')});
   const rTop=Math.max(2000,Math.ceil(Math.max(0,...rpm.map(p=>p[1]))/1000)*1000);
-  lineChart($('statsTripRpm'),{series:[{name:tr('Motordrehzahl'),color:COLOR.orange,unit:'1/min',points:rpm}],xMin:0,xMax:durMin,yMin:0,yMax:rTop,
-    yTicks:Array.from({length:rTop/1000+1},(_,i)=>i*1000),yFmt:v=>fmtNum(v),yTitle:'1/min',xLabels:['0 min','Minute',fmtNum(durMin)+' min'],cursorFmt:x=>fmtNum(x)+' min',gapX:1,height:240,
+  lineChart($('statsTripRpm'),{series:[{name:tr('Motordrehzahl'),color:COLOR.orange,unit:'1/min',points:rpm}],xMin:0,xMax:axis.xMax,yMin:0,yMax:rTop,
+    yTicks:Array.from({length:rTop/1000+1},(_,i)=>i*1000),yFmt:v=>fmtNum(v),yTitle:'1/min',xLabels:axis.labels,cursorFmt:axis.cursorFmt,gapX:axis.gapX,height:240,
     empty:tr('Keine Drehzahlwerte.')});
 }
 // Warum kein Verbrauch da ist: was Vehicle Data vom Bordcomputer bekommt.
@@ -3063,6 +3102,7 @@ async function loadOverview(){
   renderOverview();
   const latest=[...statsOverview.trips].reverse()[0];
   const trip=latest?{id:latest.id,start_ts:latest.start,end_ts:latest.end,name:latest.name}:statsTrips[0];
+  statsWarmupTrip=trip||null;
   await warmupChart($('statsWarmup'),trip,$('statsWarmupCaption'));
   if(trip&&!latest)$('statsWarmupCaption').textContent=tr('Letzte Fahrt (außerhalb des Zeitraums) · Temperaturen in °C');
 }
@@ -3109,6 +3149,7 @@ async function openTrip(id){
       tr(' · Strecke aus ')+(DIST_SOURCE[s.distanceSource]||dash)+(f.available?(f.source==='dde_fuel_flow'?tr(' · Verbrauch aus dem Kraftstoffdurchfluss des Motorsteuergeräts (mit Standverbrauch)'):tr(' · Verbrauch vom Bordcomputer, vorläufig (ohne Standverbrauch)')):'')+(s.staleSince?tr(' · Ende vom Auto noch nicht gemeldet, angezeigt bis zu den letzten Daten'):'')+(t.end_reason==='no_data'?tr(' · Ende aus den letzten Daten (die MGU hat beim Abstellen kein Fahrtende mehr gemeldet)'):'');
     $('statsTripName').value=t.name||'';$('statsTripCategory').value=t.category||'';
     $('statsTrip').scrollIntoView({behavior:'smooth',block:'start'});
+    statsOpenTrip=t;
     await warmupChart($('statsTripWarmup'),t,null);
     await tripLineCharts(t);
   }catch(e){notice(e.message);}

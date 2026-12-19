@@ -226,6 +226,15 @@ const plusMonths=(iso,m)=>{const [y,mo,d]=iso.split('-').map(Number);const t=new
   for(const id of ['vehicle','bmwNextService','maintenanceSettings','toggleServiceHistory','mileageKm','addMileage','dueList','serviceForm','serviceEntries','itemForm','mguRoots','mguListing','mguSearchTerm','foundLogs','foundLogsAuto','libraryList','librarySearch','mguUpload','mguFolderLogs','mguFolderFavorite','docViewer','docViewerBody','tabOrderList','tabOrderReset'])
    assert.match(html,new RegExp('id="'+id+'"'),'Missing UI element: '+id);
   assert.match(html,/<section id="diag"[\s\S]*?id="vehicleTelemetry"[\s\S]*?<\/section>/);
+  assert.equal((html.match(/class="segmented axis-toggle"/g)||[]).length,2,'km/time axis toggles');
+  assert.match(html,/data-axis="time"/);assert.match(html,/data-axis="km"/);
+  {const src=js.match(/function tripAxis\([\s\S]*?\n}\n/)[0];
+   const make=mode=>new Function('statsAxis','fmtNum','tr',src+'return tripAxis;')(mode,(v,d=0)=>v.toFixed(d),x=>x);
+   const t0=1e6,sp=[[t0,1800000,60],[t0+1800000,1800000,120]];
+   const km=make('km')(t0,t0+3600000,sp,3);
+   assert.equal(km.mode,'km');assert.ok(Math.abs(km.xMax-90)<1e-9);assert.ok(Math.abs(km.x(t0+1800000)-30)<1e-9);assert.ok(Math.abs(km.x(t0+2700000)-60)<1e-9);
+   const tm=make('time')(t0,t0+3600000,sp,3);assert.equal(tm.mode,'time');assert.equal(tm.xMax,60);assert.equal(tm.x(t0+600000),10);
+   assert.equal(make('km')(t0,t0+3600000,[],3).mode,'time','fallback without speed');}
   assert.match(js,/\/vehicle\/entries/);assert.match(js,/\/mgu\/browse/);assert.match(js,/\/found-logs/);
   console.log('BMW AI vehicle/files tests passed: service intervals, manual due values, mileage plausibility, vehicle mileage, file browser, dedupe, found logs manual/auto.');
  }finally{

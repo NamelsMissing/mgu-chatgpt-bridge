@@ -374,3 +374,4 @@ details[open]>.maintenance-row strong::before{transform:rotate(90deg)}
 #tabs.no-extra #tabsMoreToggle{display:none}
 .tab-order-row .request-info{flex:1}
 .tab-order-row button{padding:7px 11px}
+.segmented.axis-toggle{grid-template-columns:repeat(2,1fr);max-width:220px;margin:4px 0 10px}
