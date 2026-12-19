@@ -2847,10 +2847,25 @@ function lineChart(host,opt){
       if(hasData)svgEl('text',{x:pad.l-10,y:Y(tick)+4,'text-anchor':'end'},svg).textContent=opt.yFmt(tick);
     }
     if(opt.yTitle&&hasData){const t=svgEl('text',{x:18,y:pad.t+ih/2,'text-anchor':'middle',transform:'rotate(-90 18 '+(pad.t+ih/2)+')'},svg);t.textContent=opt.yTitle;}
-    const [xl,xm,xr]=opt.xLabels;
-    svgEl('text',{x:pad.l,y:H-8,'text-anchor':'start'},svg).textContent=xl;
-    svgEl('text',{x:pad.l+iw/2,y:H-8,'text-anchor':'middle'},svg).textContent=xm;
-    svgEl('text',{x:W-pad.r,y:H-8,'text-anchor':'end'},svg).textContent=xr;
+    if(opt.xTicks&&opt.xMax>opt.xMin){
+      // Beschriftete Teilstriche in einem runden Abstand, so viele wie in die Breite passen.
+      const want=Math.max(2,Math.floor(iw/62)),span=opt.xMax-opt.xMin;
+      const step=opt.xTicks.steps.find(v=>span/v<=want)||opt.xTicks.steps[opt.xTicks.steps.length-1];
+      const ticks=[];for(let v=Math.ceil(opt.xMin/step)*step;v<=opt.xMax+1e-9;v+=step)ticks.push(+v.toFixed(6));
+      if(ticks.length&&X(opt.xMax)-X(ticks[ticks.length-1])>80)ticks.push(opt.xMax);
+      else if(ticks.length>1&&ticks[ticks.length-1]<opt.xMax-1e-9)ticks[ticks.length-1]=opt.xMax;
+      ticks.forEach((v,i)=>{
+        const px=X(v);
+        if(i&&i<ticks.length-1)svgEl('line',{x1:px,x2:px,y1:pad.t,y2:pad.t+ih,class:'grid'},svg);
+        svgEl('line',{x1:px,x2:px,y1:pad.t+ih,y2:pad.t+ih+5,class:'grid'},svg);
+        svgEl('text',{x:px,y:H-8,'text-anchor':i===0?'start':i===ticks.length-1?'end':'middle'},svg).textContent=opt.xTicks.fmt(v,step);
+      });
+    }else{
+      const [xl,xm,xr]=opt.xLabels;
+      svgEl('text',{x:pad.l,y:H-8,'text-anchor':'start'},svg).textContent=xl;
+      svgEl('text',{x:pad.l+iw/2,y:H-8,'text-anchor':'middle'},svg).textContent=xm;
+      svgEl('text',{x:W-pad.r,y:H-8,'text-anchor':'end'},svg).textContent=xr;
+    }
     if(!hasData){const e=txt('div',opt.empty||tr('Noch keine Messwerte.'),'chart-empty');host.appendChild(e);return;}
     for(const s of opt.series){
       // Separate segments at gaps: missing data stays a gap, never a straight line across.
@@ -2979,7 +2994,11 @@ function renderOverview(){
 let statsAxis=localStorage.getItem('bmw-ai-stats-axis')==='km'?'km':'time',statsWarmupTrip=null,statsOpenTrip=null;
 function tripAxis(start,end,speedPoints,gapMin){
   const durMin=Math.max(1,(end-start)/60000);
-  const time={mode:'time',x:ts=>(ts-start)/60000,xMax:durMin,gapX:gapMin,labels:['0 min',tr('Minute'),fmtNum(durMin)+' min'],cursorFmt:x=>fmtNum(x)+' min',note:''};
+  // Ab 90 Minuten als Stunden:Minuten, sonst in Minuten.
+  const hm=x=>{const m=Math.round(x);return Math.floor(m/60)+':'+String(m%60).padStart(2,'0')+' h';};
+  const tfmt=durMin>=90?hm:x=>fmtNum(x)+' min';
+  const time={mode:'time',x:ts=>(ts-start)/60000,xMax:durMin,gapX:gapMin,labels:['0 min',tr('Minute'),fmtNum(durMin)+' min'],cursorFmt:tfmt,
+    ticks:{steps:[1,2,5,10,15,20,30,60,90,120,180,240,360,480,720],fmt:tfmt},note:''};
   if(statsAxis!=='km')return time;
   const segs=[];let km=0;
   for(const p of [...(speedPoints||[])].sort((a,b)=>a[0]-b[0])){
@@ -2993,7 +3012,8 @@ function tripAxis(start,end,speedPoints,gapMin){
     const s=segs[lo];return s[2]+s[3]*(Math.min(ts,s[1])-s[0])/3600000;
   };
   const total=Math.max(0.1,km);
-  return {mode:'km',x:at,xMax:total,gapX:Math.max(0.5,total*0.08),labels:['0 km','km',fmtNum(total,1)+' km'],cursorFmt:x=>fmtNum(x,1)+' km',note:''};
+  return {mode:'km',x:at,xMax:total,gapX:Math.max(0.5,total*0.08),labels:['0 km','km',fmtNum(total,1)+' km'],cursorFmt:x=>fmtNum(x,1)+' km',
+    ticks:{steps:[0.1,0.2,0.5,1,2,5,10,20,25,50,100,200,250,500,1000],fmt:(x,step)=>fmtNum(x,step<1||x%1?1:0)+' km'},note:''};
 }
 function renderAxisToggles(){document.querySelectorAll('.axis-toggle button').forEach(b=>b.classList.toggle('active',b.dataset.axis===statsAxis));}
 renderAxisToggles();
@@ -3025,7 +3045,7 @@ async function warmupChart(host,trip,captionEl){
       {name:tr('Motoröl'),color:COLOR.green,unit:'°C',points:oil},
       {name:tr('Getriebeöl'),color:COLOR.yellow,unit:'°C',points:trans}],
     xMin:0,xMax:axis.xMax,yMin:0,yMax,yTicks:Array.from({length:yMax/30+1},(_,i)=>i*30),yFmt:v=>v+' °C',
-    xLabels:axis.labels,cursorFmt:axis.cursorFmt,gapX:axis.gapX,label:tr('Warmlaufverlauf'),
+    xLabels:axis.labels,xTicks:axis.ticks,cursorFmt:axis.cursorFmt,gapX:axis.gapX,label:tr('Warmlaufverlauf'),
     maxRow:[[tr('Max. Motoröl'),maxOf('oil')],[tr('Max. Kühlmittel'),maxOf('coolant')],[tr('Max. Getriebeöl'),maxOf('transOil')]],
     empty:tr('Für diese Fahrt liegen keine Temperaturwerte vor.')});
 }
@@ -3037,11 +3057,11 @@ async function tripLineCharts(t){
   const speed=pts('speed'),rpm=pts('rpm');
   const vTop=Math.max(60,Math.ceil(Math.max(0,...speed.map(p=>p[1]))/30)*30);
   lineChart($('statsTripSpeed'),{series:[{name:tr('Geschwindigkeit'),color:COLOR.blue,unit:'km/h',points:speed}],xMin:0,xMax:axis.xMax,yMin:0,yMax:vTop,
-    yTicks:Array.from({length:vTop/30+1},(_,i)=>i*30),yFmt:v=>v+' km/h',xLabels:axis.labels,cursorFmt:axis.cursorFmt,gapX:axis.gapX,height:240,
+    yTicks:Array.from({length:vTop/30+1},(_,i)=>i*30),yFmt:v=>v+' km/h',xLabels:axis.labels,xTicks:axis.ticks,cursorFmt:axis.cursorFmt,gapX:axis.gapX,height:240,
     empty:tr('Keine Geschwindigkeitswerte.')});
   const rTop=Math.max(2000,Math.ceil(Math.max(0,...rpm.map(p=>p[1]))/1000)*1000);
   lineChart($('statsTripRpm'),{series:[{name:tr('Motordrehzahl'),color:COLOR.orange,unit:'1/min',points:rpm}],xMin:0,xMax:axis.xMax,yMin:0,yMax:rTop,
-    yTicks:Array.from({length:rTop/1000+1},(_,i)=>i*1000),yFmt:v=>fmtNum(v),yTitle:'1/min',xLabels:axis.labels,cursorFmt:axis.cursorFmt,gapX:axis.gapX,height:240,
+    yTicks:Array.from({length:rTop/1000+1},(_,i)=>i*1000),yFmt:v=>fmtNum(v),yTitle:'1/min',xLabels:axis.labels,xTicks:axis.ticks,cursorFmt:axis.cursorFmt,gapX:axis.gapX,height:240,
     empty:tr('Keine Drehzahlwerte.')});
 }
 // Warum kein Verbrauch da ist: was Vehicle Data vom Bordcomputer bekommt.

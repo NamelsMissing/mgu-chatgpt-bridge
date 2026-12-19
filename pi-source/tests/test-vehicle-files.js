@@ -234,6 +234,9 @@ const plusMonths=(iso,m)=>{const [y,mo,d]=iso.split('-').map(Number);const t=new
    const km=make('km')(t0,t0+3600000,sp,3);
    assert.equal(km.mode,'km');assert.ok(Math.abs(km.xMax-90)<1e-9);assert.ok(Math.abs(km.x(t0+1800000)-30)<1e-9);assert.ok(Math.abs(km.x(t0+2700000)-60)<1e-9);
    const tm=make('time')(t0,t0+3600000,sp,3);assert.equal(tm.mode,'time');assert.equal(tm.xMax,60);assert.equal(tm.x(t0+600000),10);
+   assert.ok(km.ticks.steps.includes(10)&&km.ticks.fmt(10,10)==='10 km'&&km.ticks.fmt(0.5,0.5)==='0.5 km');
+   assert.equal(tm.ticks.fmt(15,5),'15 min');assert.equal(make('time')(t0,t0+3*3600000,sp,3).ticks.fmt(90,30),'1:30 h');
+   assert.match(js,/xTicks:axis\.ticks/);
    assert.equal(make('km')(t0,t0+3600000,[],3).mode,'time','fallback without speed');}
   assert.match(js,/\/vehicle\/entries/);assert.match(js,/\/mgu\/browse/);assert.match(js,/\/found-logs/);
   console.log('BMW AI vehicle/files tests passed: service intervals, manual due values, mileage plausibility, vehicle mileage, file browser, dedupe, found logs manual/auto.');
